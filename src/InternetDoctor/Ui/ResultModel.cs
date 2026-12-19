@@ -61,8 +61,9 @@ namespace InternetDoctor.Ui
             Advice = Explain(r, app).ToList();
             UnknownNote = ExplainUnknown(r);
             var unknown = Order.Where(s => r.Segments[s] == SegmentStatus.Unknown).ToList();
-            // "앞 구간이 느려서"라는 까닭은 느린 구간 뒤에 적는다
-            var explained = (UnknownNote == Copy.UnknownAfterSlow ? unknown.Where(s => s > Order.First(x => r.Segments[x] == SegmentStatus.Slow)) : unknown).Take(1).ToList();
+            // "앞 구간이 느려서"라는 까닭은 느린 구간 뒤에, "PC 문제를 해결하고"는 PC 문제 때문에 판정하지 못한 공유기-통신사 구간에 적는다
+            var explained = (UnknownNote == Copy.UnknownAfterSlow ? unknown.Where(s => s > Order.First(x => r.Segments[x] == SegmentStatus.Slow))
+                : UnknownNote == Copy.UnknownAfterPcProblem ? unknown.Where(s => s == Segment.RouterIsp) : unknown).Take(1).ToList();
             Segments = Order.Select(s => new SegmentItem(Copy.SegmentName(s), Copy.StatusWord(r.Segments[s]), Shape(r.Segments[s]))
             {
                 Advice = At(On(s)),
