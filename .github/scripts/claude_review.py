@@ -138,9 +138,12 @@ def main() -> None:
         print(f"세션: {session.id}", flush=True)
         try:
             review = wait_for_review(client, session.id)
-        except KeyboardInterrupt:
-            # 새 커밋으로 작업이 취소되면 세션도 멈춰 비용이 더 들지 않게 한다.
-            client.beta.sessions.events.send(session.id, events=[{"type": "user.interrupt"}])
+        except BaseException:
+            # 취소되거나 실패하면 세션도 멈춰 비용이 더 들지 않게 한다.
+            try:
+                client.beta.sessions.events.send(session.id, events=[{"type": "user.interrupt"}])
+            except anthropic.APIError as error:
+                print(f"세션을 멈추지 못했습니다: {error}")
             raise
     finally:
         # 세션에는 사본이 있으므로 올린 원본은 지운다.

@@ -17,9 +17,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # 이 작업의 토큰은 에이전트 세션에 전달되므로 읽기 권한만 준다.
     permissions:
       contents: read
-      pull-requests: write
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -44,10 +44,32 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_AGENT_ID: ${{ vars.CLAUDE_AGENT_ID }}
           CLAUDE_ENVIRONMENT_ID: ${{ vars.CLAUDE_ENVIRONMENT_ID }}
-          # 저장소를 읽기만 할 수 있는 토큰이면 충분하다. 작업이 끝나면 만료된다.
+          # 저장소 복제용 읽기 전용 토큰. 작업이 끝나면 만료된다.
           GITHUB_TOKEN: ${{ github.token }}
         # exec: 취소 신호가 셸이 아니라 파이썬에 바로 전달되게 한다.
         run: exec python .github/scripts/claude_review.py "$RUNNER_TEMP/pr.diff" "$RUNNER_TEMP/review.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: claude-review
+          path: ${{ runner.temp }}/review.md
+          if-no-files-found: error
+          retention-days: 1
+
+  comment:
+    needs: review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: claude-review
+          path: ${{ runner.temp }}
 
       - name: PR에 댓글 작성
         env:
