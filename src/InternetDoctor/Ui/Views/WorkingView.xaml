@@ -1,0 +1,14 @@
+<UserControl x:Class="InternetDoctor.Ui.Views.WorkingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:InternetDoctor.Ui"
+             xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
+             x:ClassModifier="internal" Focusable="False">
+  <ScrollViewer Style="{StaticResource Body}">
+    <StackPanel Style="{StaticResource PageContent}">
+      <TextBlock ui:Words.Text="{x:Static ui:Copy.ChangingTitle}" Style="{StaticResource Heading}" />
+      <ProgressBar Style="{StaticResource Busy}" Margin="0,22,0,18" AutomationProperties.Name="{x:Static ui:Copy.ChangingTitle}" />
+      <TextBlock ui:Words.Text="{Binding WorkingText}" Style="{StaticResource Text}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

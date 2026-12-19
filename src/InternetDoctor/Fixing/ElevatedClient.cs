@@ -25,7 +25,8 @@ namespace InternetDoctor.Fixing
         readonly Func<string, IElevatedProcess?> _start;
         readonly TimeSpan _replyLimit;
 
-        public ElevatedClient() : this(StartElevated, DefaultReplyLimit) { }
+        /// <summary>ownerWindow는 권한 창을 앞에 띄울 창의 핸들을 준다. 창이 없으면 IntPtr.Zero.</summary>
+        public ElevatedClient(Func<IntPtr> ownerWindow) : this(arguments => StartElevated(arguments, ownerWindow()), DefaultReplyLimit) { }
 
         /// <summary>start는 인수를 받아 권한 쪽을 시작하고 돌아온다. 프로세스를 알 수 없으면 null이고, 그때는 제한 시간까지 기다린다. 시험에서는 같은 프로세스 안에서 돌린다.</summary>
         internal ElevatedClient(Func<string, IElevatedProcess?> start, TimeSpan replyLimit) { _start = start; _replyLimit = replyLimit; }
@@ -128,15 +129,18 @@ namespace InternetDoctor.Fixing
                 MaxTotalBytes, 0, security);
         }
 
-        internal static ProcessStartInfo StartInfo(string arguments) =>
+        /// <summary>창 핸들은 ErrorDialog를 켜야 윈도우에 넘어간다. 권한 창이 우리 창의 것이 되어 뒤에 숨지 않게 하려는 것이다.</summary>
+        internal static ProcessStartInfo StartInfo(string arguments, IntPtr owner) =>
             new ProcessStartInfo(typeof(ElevatedClient).Assembly.Location, arguments)
             {
                 UseShellExecute = true,
                 Verb = "runas",
                 WorkingDirectory = Environment.SystemDirectory,
+                ErrorDialog = owner != IntPtr.Zero,
+                ErrorDialogParentHandle = owner,
             };
 
-        static IElevatedProcess? StartElevated(string arguments) => Process.Start(StartInfo(arguments)) is Process p ? new ElevatedProcess(p) : null;
+        static IElevatedProcess? StartElevated(string arguments, IntPtr owner) => Process.Start(StartInfo(arguments, owner)) is Process p ? new ElevatedProcess(p) : null;
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

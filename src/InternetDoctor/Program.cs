@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.CompilerServices;
-using System.Windows;
 using InternetDoctor.Fixing;
 
 namespace InternetDoctor
@@ -9,15 +8,16 @@ namespace InternetDoctor
     {
         [STAThread]
         public static int Main(string[] args) =>
-            args.Length > 0 && args[0] == ElevatedArguments.Switch ? ElevatedHost.Run(args) : RunWindow();
+            args.Length > 0 && args[0] == ElevatedArguments.Switch ? ElevatedHost.Run(args) : RunWindow(args);
 
         /// <summary>권한 쪽에서 WPF를 읽어 들이지 않게 따로 둔다.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static int RunWindow()
+        static int RunWindow(string[] args)
         {
-            var app = new Application();
-            var window = new Window { Title = "인터넷 진단", Width = 800, Height = 600 };
-            return app.Run(window);
+#if DEBUG
+            if (Ui.Demo.DemoStart.TryRun(args, out int code)) return code;
+#endif
+            return Ui.Desktop.Run();
         }
     }
 }

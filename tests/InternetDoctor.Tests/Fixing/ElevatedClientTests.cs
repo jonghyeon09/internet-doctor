@@ -337,10 +337,18 @@ namespace InternetDoctor.Tests.Fixing
         [Fact]
         public void Process_is_this_program_with_a_permission_prompt()
         {
-            var info = ElevatedClient.StartInfo("--elevated x");
+            var info = ElevatedClient.StartInfo("--elevated x", IntPtr.Zero);
             Assert.Equal(("runas", true, "--elevated x"), (info.Verb, info.UseShellExecute, info.Arguments));
             Assert.Equal("InternetDoctor.exe", Path.GetFileName(info.FileName));
             Assert.True(Path.IsPathRooted(info.FileName));
+        }
+
+        /// <summary>.NET은 ErrorDialog가 켜져 있을 때만 창 핸들을 윈도우에 넘긴다.</summary>
+        [Fact]
+        public void Permission_prompt_belongs_to_our_window()
+        {
+            var info = ElevatedClient.StartInfo("--elevated x", new IntPtr(0x1234));
+            Assert.Equal((true, new IntPtr(0x1234)), (info.ErrorDialog, info.ErrorDialogParentHandle));
         }
     }
 }

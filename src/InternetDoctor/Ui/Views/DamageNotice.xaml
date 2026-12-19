@@ -1,0 +1,19 @@
+<UserControl x:Class="InternetDoctor.Ui.Views.DamageNotice"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:InternetDoctor.Ui"
+             xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
+             x:ClassModifier="internal" Focusable="False">
+  <Border Margin="0,0,0,20">
+    <Border.Style>
+      <Style TargetType="Border" BasedOn="{StaticResource Card}">
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding UndoNotice}" Value="{x:Null}">
+            <Setter Property="Visibility" Value="Collapsed" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </Border.Style>
+    <ui:LiveText ui:Words.Text="{Binding UndoNotice}" Style="{StaticResource Text}" />
+  </Border>
+</UserControl>

@@ -1,0 +1,13 @@
+<UserControl x:Class="InternetDoctor.Ui.Views.UndoOffer"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:InternetDoctor.Ui"
+             xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
+             x:ClassModifier="internal" Focusable="False">
+  <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Margin="0,24,0,0" Padding="0,16,0,0" Visibility="{Binding HasUndo, Converter={StaticResource Shown}}">
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Content="{x:Static ui:Copy.UndoButton}" Command="{Binding Undo}" Style="{StaticResource SecondaryButton}" />
+      <TextBlock ui:Words.Text="{Binding UndoText}" Style="{StaticResource SoftText}" VerticalAlignment="Center" />
+    </DockPanel>
+  </Border>
+</UserControl>

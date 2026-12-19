@@ -1,0 +1,151 @@
+<UserControl x:Class="InternetDoctor.Ui.Views.ResultView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:InternetDoctor.Ui"
+             xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
+             x:ClassModifier="internal" Focusable="False">
+  <UserControl.Resources>
+    <DataTemplate x:Key="AdviceCard">
+      <Border Margin="0,0,0,10">
+        <Border.Style>
+          <Style TargetType="Border" BasedOn="{StaticResource Card}">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                <Setter Property="Background" Value="{DynamicResource SlowPane}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource SlowEdge}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <StackPanel>
+          <TextBlock ui:Words.Text="{Binding Title}" Style="{StaticResource StrongText}" />
+          <TextBlock ui:Words.Text="{Binding Body}" Style="{StaticResource Text}" Margin="0,2,0,0" />
+          <StackPanel>
+            <StackPanel.Style>
+              <Style TargetType="StackPanel">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding App}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </StackPanel.Style>
+            <ui:LiveText ui:Words.Text="{Binding App.Message}" Margin="0,10,0,0">
+              <ui:LiveText.Style>
+                <Style TargetType="ui:LiveText" BasedOn="{StaticResource Text}">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding App.Message}" Value="{x:Null}">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </ui:LiveText.Style>
+            </ui:LiveText>
+            <ItemsControl ItemsSource="{Binding App.Apps}" Focusable="False" Margin="0,4,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,2">
+                    <TextBlock DockPanel.Dock="Right" ui:Words.Text="{Binding Speed}" Style="{StaticResource Text}" Margin="12,0,0,0" />
+                    <TextBlock Text="{Binding Name}" Style="{StaticResource StrongText}" />
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <DockPanel Margin="0,10,0,2" LastChildFill="True">
+              <Button Content="{x:Static ui:Copy.FindAppButton}" Command="{Binding DataContext.FindApp, RelativeSource={RelativeSource AncestorType=UserControl}}" ui:Focusing.OnShow="True">
+                <Button.Style>
+                  <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding App.IsFinding}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Button.Style>
+              </Button>
+              <Button Content="{x:Static ui:Copy.StopButton}" IsCancel="True" Command="{Binding DataContext.Cancel, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                      Visibility="{Binding App.IsFinding, Converter={StaticResource Shown}, FallbackValue=Collapsed}" Style="{StaticResource SecondaryButton}" ui:Focusing.OnShow="True" />
+              <TextBlock ui:Words.Text="{x:Static ui:Copy.FindAppPermission}" VerticalAlignment="Center" Margin="12,0,0,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource Text}">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding App.IsFinding}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </DockPanel>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="FixRow">
+      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,12">
+        <CheckBox IsChecked="{Binding IsChecked}" Style="{StaticResource FixCheck}" AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Body}">
+          <StackPanel>
+            <TextBlock ui:Words.Text="{Binding Title}" Style="{StaticResource StrongText}" />
+            <TextBlock ui:Words.Text="{Binding Body}" Style="{StaticResource SoftText}" />
+            <ItemsControl ItemsSource="{Binding Cautions}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock ui:Words.Text="{Binding}" Style="{StaticResource Text}" Margin="0,4,0,0" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </CheckBox>
+      </Border>
+    </DataTemplate>
+
+    <Style x:Key="OptionalText" TargetType="TextBlock" BasedOn="{StaticResource Text}">
+      <Setter Property="Margin" Value="0,4,0,8" />
+      <Style.Triggers>
+        <Trigger Property="Text" Value="">
+          <Setter Property="Visibility" Value="Collapsed" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </UserControl.Resources>
+
+  <DockPanel>
+    <Border Style="{StaticResource Foot}">
+      <DockPanel LastChildFill="False">
+        <Button Content="{x:Static ui:Copy.DetailsLink}" Command="{Binding ShowDetails}" Style="{StaticResource LinkButton}" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding HasFixes, Converter={StaticResource Shown}}">
+          <Button Content="{x:Static ui:Copy.ScanAgainButton}" Command="{Binding Scan}" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0" />
+          <Button Content="{Binding FixButtonText}" Command="{Binding Fix}" Style="{StaticResource PrimaryButton}" />
+        </StackPanel>
+        <Button DockPanel.Dock="Right" Content="{x:Static ui:Copy.ScanAgainButton}" Command="{Binding Scan}">
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding HasFixes}" Value="True">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Button.Style>
+        </Button>
+      </DockPanel>
+    </Border>
+    <ScrollViewer Style="{StaticResource Body}">
+      <StackPanel Style="{StaticResource PageContent}">
+        <v:DamageNotice />
+        <TextBlock ui:Words.Text="{Binding Result.Headline}" Style="{StaticResource Heading}" />
+        <v:SegmentMap Items="{Binding Result.Segments}" Margin="0,20,0,20" />
+        <ItemsControl ItemsSource="{Binding Result.Advice}" ItemTemplate="{StaticResource AdviceCard}" Focusable="False" />
+        <TextBlock ui:Words.Text="{Binding Result.UnknownNote}" Style="{StaticResource OptionalText}" />
+        <TextBlock ui:Words.Text="{Binding Result.Speed}" Style="{StaticResource OptionalText}" />
+        <StackPanel Visibility="{Binding HasFixes, Converter={StaticResource Shown}}">
+          <TextBlock ui:Words.Text="{Binding Result.FixGroup}" Style="{StaticResource GroupHeading}" />
+          <ItemsControl ItemsSource="{Binding Result.Fixes}" ItemTemplate="{StaticResource FixRow}" Focusable="False" />
+          <TextBlock ui:Words.Text="{x:Static ui:Copy.FixPermission}" Style="{StaticResource SoftText}" Margin="0,4,0,0" />
+        </StackPanel>
+        <v:UndoOffer />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>
