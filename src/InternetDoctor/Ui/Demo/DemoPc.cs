@@ -35,6 +35,14 @@ namespace InternetDoctor.Ui.Demo
         public IReadOnlyList<AppUsage> Apps = new[] { new AppUsage("GameLauncher", 31.4), new AppUsage("CloudBackup", 4.2) };
         /// <summary>이 이름의 단계("Dns", "Elevated" 등)에서 취소될 때까지 멈춘다.</summary>
         public string? HoldAt;
+        /// <summary>두 번째 주소 서버가 대신 답한다.</summary>
+        public bool HasSpareServer;
+        /// <summary>프록시가 일부 접속에만 쓰여 웹은 열린다.</summary>
+        public bool WebAvoidsProxy;
+        bool _isServerDead;
+
+        bool NamesResolve => !_isServerDead || _dns.V4Manual || HasSpareServer;
+        bool WebWorks => (!_proxy || WebAvoidsProxy) && NamesResolve;
 
         /// <summary>모르는 이름이면 null.</summary>
         public static DemoPc? Find(string name)
@@ -69,6 +77,13 @@ namespace InternetDoctor.Ui.Demo
                         new DnsMeasure(new DnsServerResult("current", 10, 0, null), new DnsServerResult[0]), null, new SiteMeasure[0]);
                     break;
                 case "proxy": _proxy = true; break;
+                case "proxy-spare": _proxy = WebAvoidsProxy = true; break;
+                case "dead-dns":
+                case "dead-dns-spare":
+                    _isServerDead = true;
+                    HasSpareServer = name == "dead-dns-spare";
+                    _scan = m with { Dns = m.Dns with { Current = new DnsServerResult("current", 10, 0, null) } };
+                    break;
                 case "unknown": _scan = m with { Path = m.Path with { Gateway = new PingStats(50, 0, null), IspHop = null } }; break;
                 case "vpn": _scan = m with { DownloadMbps = 6.4, Pc = m.Pc with { VpnActive = true } }; break;
                 case "app": _scan = m with { Pc = m.Pc with { UsageMbps = 38.2 } }; break;
@@ -114,7 +129,7 @@ namespace InternetDoctor.Ui.Demo
 
         UndoStore Store => new UndoStore(_folder);
 
-        public Doctor CreateDoctor() => new Doctor(this, this, this, Store, _ => Task.FromResult(!_proxy), new LastReportFile(_folder, ReportText.Build));
+        public Doctor CreateDoctor() => new Doctor(this, this, this, Store, _ => Task.FromResult(WebWorks), new LastReportFile(_folder, ReportText.Build));
         public static MainViewModel CreateModel(IDoctor doctor) => new MainViewModel(doctor, (r, changed) => ReportText.Build(r, changed), _ => { }, _ => { });
 
         public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); }
@@ -139,6 +154,8 @@ namespace InternetDoctor.Ui.Demo
         }
         public async Task<IReadOnlyList<SiteMeasure>> MeasureSitesAsync(CancellationToken ct) { await Step("Sites", ct); return _scan.Sites; }
         public async Task<double?> MeasureDownloadAsync(CancellationToken ct) { await Step("Download", ct); return _scan.DownloadMbps; }
+        public Task<bool?> NamesResolveAsync(CancellationToken ct) => Task.FromResult<bool?>(NamesResolve);
+        public Task<bool?> WebWorksAsync(CancellationToken ct) => Task.FromResult<bool?>(WebWorks);
 
         // 설정
         public bool AdapterExists(string id) => string.Equals(id, AdapterId, StringComparison.OrdinalIgnoreCase);
@@ -148,7 +165,7 @@ namespace InternetDoctor.Ui.Demo
         public int? ReadSharingMode() => _sharing;
         public bool ReadProxyEnabled() => _proxy;
         public string ReadProxyServer() => _proxy ? DeadProxy : "";
-        public Task<bool> IsOnlineAsync() => Task.FromResult(_scan.Path.Online);
+        public Task<bool> IsOnlineAsync() => Task.FromResult(_scan.Path.Online && NamesResolve);
 
         public void Apply(FixOp op)
         {

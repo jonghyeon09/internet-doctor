@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using InternetDoctor.Fixing;
 using InternetDoctor.Model;
 
 namespace InternetDoctor.Probes
@@ -15,5 +16,7 @@ namespace InternetDoctor.Probes
         public Task<DnsMeasure> MeasureDnsAsync(PcState pc, CancellationToken ct) => DnsProbe.MeasureAsync(pc.Adapter?.Dns ?? NoDns, ct);
         public Task<IReadOnlyList<SiteMeasure>> MeasureSitesAsync(CancellationToken ct) => SiteProbe.MeasureAsync(ct);
         public Task<double?> MeasureDownloadAsync(CancellationToken ct) => DownloadProbe.MeasureAsync(ct);
+        public Task<bool?> NamesResolveAsync(CancellationToken ct) => OnlineCheck.NamesResolveAsync(ct);
+        public async Task<bool?> WebWorksAsync(CancellationToken ct) => await WebCheck.WorksAsync(ct).ConfigureAwait(false);
     }
 }

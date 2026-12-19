@@ -74,7 +74,7 @@ namespace InternetDoctor.Tests.Judging
             var p = Find(m, ProblemId.Dns)!;
             Assert.True(p.CanFix);
             Assert.False(p.CheckedByDefault);
-            Assert.Equal(Overall.Offline, ReportJudge.Build(m, System.DateTime.Now).Overall);
+            Assert.Equal(Overall.Offline, ReportJudge.Build(m with { NamesResolve = false }, System.DateTime.Now).Overall);
         }
 
         [Fact] public void Dns_on_laptop_is_unchecked()
@@ -99,7 +99,7 @@ namespace InternetDoctor.Tests.Judging
             var p2 = Find(m, ProblemId.Proxy)!;
             Assert.True(p2.CanFix);
             Assert.True(p2.CheckedByDefault);
-            Assert.Equal(Overall.Offline, ReportJudge.Build(m, System.DateTime.Now).Overall);
+            Assert.Equal(Overall.Offline, ReportJudge.Build(m with { WebWorks = false }, System.DateTime.Now).Overall);
         }
 
         [Fact] public void Dead_proxy_by_policy_is_guide_only()
@@ -325,7 +325,7 @@ namespace InternetDoctor.Tests.Judging
         {
             var m = Pc(Fakes.HealthyWired(), p => p with { IsManaged = true, Proxy = new ProxyInfo(true, "x", false, false) });
             Assert.False(Find(m, ProblemId.Proxy)!.CanFix);
-            Assert.Equal(Overall.Offline, ReportJudge.Build(m, System.DateTime.Now).Overall);
+            Assert.Equal(Overall.Offline, ReportJudge.Build(m with { WebWorks = false }, System.DateTime.Now).Overall);
         }
 
         [Fact] public void Vpn_problem_present_even_when_segments_are_unknown()

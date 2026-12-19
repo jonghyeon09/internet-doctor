@@ -31,20 +31,19 @@ namespace InternetDoctor.Scanning
         {
             public PcState Pc = FailedPc;
             public PathMeasure Path = FailedPath;
-            public bool PathFailed;
             public DnsMeasure Dns = FailedDns;
             public IReadOnlyList<SiteMeasure> Sites = new List<SiteMeasure>();
             public double? Download;
+            public bool? NamesResolve, WebWorks;
             public int DownloadsRun;
             public bool DownloadSkipped;   // 오프라인이거나 종량제를 거절해서 첫 다운로드를 건너뜀
             public bool MeteredAsked;
 
-            /// <summary>Path가 실패했어도 사이트에 연결됐다면 인터넷은 되는 것이다.</summary>
+            /// <summary>경로 확인이 실패했거나 안 된다고 나왔어도 사이트에 연결됐다면 인터넷은 되는 것이다.</summary>
             public Measurements ToMeasurements()
             {
-                var path = Path;
-                if (PathFailed && Sites.Any(s => s.ConnectMs != null)) path = path with { Online = true };
-                return new Measurements(Pc, path, Dns, Download, Sites);
+                var path = Path with { Online = Path.Online || Sites.Any(s => s.ConnectMs != null) };
+                return new Measurements(Pc, path, Dns, Download, Sites, NamesResolve, WebWorks);
             }
         }
 
@@ -68,19 +67,36 @@ namespace InternetDoctor.Scanning
                 await MeasureAsync(s, stage, confirmMeteredDownload, progress, ct);
 
             ct.ThrowIfCancellationRequested();
-            var first = ReportJudge.Build(s.ToMeasurements(), now());
+            var first = await JudgeAsync(s, progress, ct);
             var todo = Plan(first, s);
             if (todo.Count == 0) return first;
 
-            progress?.Report(ScanStage.Recheck);
+            if (ReportJudge.NeedsProof(first) == (false, false)) progress?.Report(ScanStage.Recheck); // 아니면 JudgeAsync가 이미 알렸다
             int downloadsBefore = s.DownloadsRun;
             // 다시 잰 측정이 실패하면 첫 값을 되살리지 않고 대체값을 쓴다. 한 번만 잰 문제를 확정해 버리기 때문이다.
-            foreach (var stage in Order.Where(todo.Contains))
-                await MeasureAsync(s, stage, confirmMeteredDownload, null, ct);
+            foreach (var stage in Order)
+            {
+                // 다시 잰 경로가 안 되면, 아까 연결된 사이트를 지금도 된다는 증거로 쓰지 않고 새로 잰다
+                bool isStale = stage == ScanStage.Sites && todo.Contains(ScanStage.Path) && !s.Path.Online;
+                if (todo.Contains(stage) || isStale) await MeasureAsync(s, stage, confirmMeteredDownload, null, ct);
+            }
 
             ct.ThrowIfCancellationRequested();
-            var second = ReportJudge.Build(s.ToMeasurements(), now());
+            var second = await JudgeAsync(s, null, ct);
             return ReportJudge.Confirm(first, second, s.DownloadsRun > downloadsBefore);
+        }
+
+        /// <summary>판정한다. 죽은 DNS 서버나 프록시가 있으면 그래도 인터넷이 되는지 확인해 다시 판정한다.</summary>
+        async Task<Report> JudgeAsync(State s, IProgress<ScanStage>? progress, CancellationToken ct)
+        {
+            s.NamesResolve = s.WebWorks = null;
+            var report = ReportJudge.Build(s.ToMeasurements(), now());
+            var (names, web) = ReportJudge.NeedsProof(report);
+            if (!names && !web) return report;
+            progress?.Report(ScanStage.Recheck);
+            if (names) s.NamesResolve = await Guard(() => probes.NamesResolveAsync(ct), null, ct);
+            if (web) s.WebWorks = await Guard(() => probes.WebWorksAsync(ct), null, ct);
+            return ReportJudge.Build(s.ToMeasurements(), now());
         }
 
         async Task MeasureAsync(State s, ScanStage stage, Func<Task<bool>> confirm, IProgress<ScanStage>? progress, CancellationToken ct)
@@ -96,18 +112,16 @@ namespace InternetDoctor.Scanning
             switch (stage)
             {
                 case ScanStage.Pc:
-                    s.Pc = (await Guard(() => probes.ReadPcAsync(ct), FailedPc, ct)).Value;
+                    s.Pc = await Guard(() => probes.ReadPcAsync(ct), FailedPc, ct);
                     break;
                 case ScanStage.Path:
-                    var path = await Guard(() => probes.MeasurePathAsync(s.Pc, ct), FailedPath, ct);
-                    s.Path = path.Value;
-                    s.PathFailed = !path.Ok;
+                    s.Path = await Guard(() => probes.MeasurePathAsync(s.Pc, ct), FailedPath, ct);
                     break;
                 case ScanStage.Dns:
-                    s.Dns = (await Guard(() => probes.MeasureDnsAsync(s.Pc, ct), FailedDns, ct)).Value;
+                    s.Dns = await Guard(() => probes.MeasureDnsAsync(s.Pc, ct), FailedDns, ct);
                     break;
                 case ScanStage.Sites:
-                    s.Sites = (await Guard(() => probes.MeasureSitesAsync(ct), new List<SiteMeasure>(), ct)).Value ?? new List<SiteMeasure>();
+                    s.Sites = await Guard(() => probes.MeasureSitesAsync(ct), new List<SiteMeasure>(), ct) ?? new List<SiteMeasure>();
                     break;
             }
         }
@@ -116,7 +130,7 @@ namespace InternetDoctor.Scanning
         {
             bool recheck = s.DownloadsRun > 0 || s.DownloadSkipped;
             if (recheck && (s.DownloadSkipped || s.DownloadsRun >= MaxDownloads)) return;
-            // 사이트는 이미 쟀으므로 Path가 실패했어도 사이트가 연결되면 온라인으로 본다. 오프라인이면 첫 다운로드는 건너뛴 것으로 굳어진다.
+            // 사이트는 이미 쟀으므로 경로 확인이 실패했어도 사이트가 연결되면 온라인으로 본다. 오프라인이면 첫 다운로드는 건너뛴 것으로 굳어진다.
             if (!s.ToMeasurements().Path.Online)
             {
                 if (!recheck) s.DownloadSkipped = true;
@@ -133,7 +147,7 @@ namespace InternetDoctor.Scanning
             }
 
             progress?.Report(ScanStage.Download);
-            s.Download = (await Guard(() => probes.MeasureDownloadAsync(ct), (double?)null, ct)).Value;
+            s.Download = await Guard(() => probes.MeasureDownloadAsync(ct), null, ct);
             s.DownloadsRun++;
         }
 
@@ -158,20 +172,20 @@ namespace InternetDoctor.Scanning
         }
 
         /// <summary>측정이 예외를 내면 대체값으로 계속한다. 취소만 밖으로 던진다.</summary>
-        static async Task<(T Value, bool Ok)> Guard<T>(Func<Task<T>> measure, T fallback, CancellationToken ct)
+        static async Task<T> Guard<T>(Func<Task<T>> measure, T fallback, CancellationToken ct)
         {
             try
             {
                 var value = await measure().ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                return (value, true);
+                return value;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception)
             {
                 // 취소 때문에 생긴 다른 예외(IOException, ObjectDisposedException 등)는 실패가 아니라 취소다.
                 ct.ThrowIfCancellationRequested();
-                return (fallback, false);
+                return fallback;
             }
         }
 
@@ -185,6 +199,7 @@ namespace InternetDoctor.Scanning
             if (seg[Segment.PcRouter] == SegmentStatus.Slow || seg[Segment.RouterIsp] == SegmentStatus.Slow) todo.Add(ScanStage.Path);
             if (seg[Segment.IspSite] == SegmentStatus.Slow) todo.Add(ScanStage.Sites);
             if (first.Overall == Overall.Offline) { todo.Add(ScanStage.Pc); todo.Add(ScanStage.Path); todo.Add(ScanStage.Dns); }
+            if (!first.Data.Path.Online) todo.Add(ScanStage.Sites);
             if (SegmentJudge.Judge(first.Data).DownloadWasReason) todo.Add(ScanStage.Download);
 
             var data = first.Data;

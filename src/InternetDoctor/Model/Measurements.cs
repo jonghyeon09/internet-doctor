@@ -40,6 +40,9 @@ namespace InternetDoctor.Model
     internal sealed record DnsMeasure(DnsServerResult Current, IReadOnlyList<DnsServerResult> Candidates);
     internal sealed record SiteMeasure(string Host, double? ConnectMs);
 
+    /// <summary>NamesResolve는 윈도우를 통해 이름이 풀리는지, WebWorks는 시스템 설정(프록시, 스크립트)을 따르는 웹 접속이 되는지다.
+    /// 답하지 않는 DNS 서버나 프록시를 찾았을 때만 재고, 재지 않았거나 알 수 없으면 null이다.</summary>
     internal sealed record Measurements(
-        PcState Pc, PathMeasure Path, DnsMeasure Dns, double? DownloadMbps, IReadOnlyList<SiteMeasure> Sites);
+        PcState Pc, PathMeasure Path, DnsMeasure Dns, double? DownloadMbps, IReadOnlyList<SiteMeasure> Sites,
+        bool? NamesResolve = null, bool? WebWorks = null);
 }

@@ -106,6 +106,22 @@ namespace InternetDoctor.Tests.Ui
         }
 
         [Fact]
+        public void Proof_is_told_only_when_it_was_measured()
+        {
+            Assert.DoesNotContain(Lines(Reports.Healthy()), l => l.StartsWith("윈도우로 주소 찾기") || l.StartsWith("PC 설정대로 웹 접속"));
+            foreach (var (works, word) in new[] { (true, "됨"), (false, "안 됨") })
+            {
+                var dns = Lines(Reports.DeadDns(works));
+                Assert.Contains("윈도우로 주소 찾기: " + word, dns);
+                Assert.Contains("현재 DNS: 응답 없음, 응답 0/10", dns);
+                Assert.Equal(!works, dns[0] == "PC 설정 때문에 인터넷이 안 돼요");
+                Assert.Contains("PC 설정대로 웹 접속: " + word, Lines(Reports.DeadProxy(works)));
+                Assert.Contains(new DetailsModel(Reports.DeadDns(works), null).Groups.SelectMany(g => g.Rows), x => x.Name == "윈도우로 주소 찾기" && x.Value == word);
+                Assert.Contains(new DetailsModel(Reports.DeadProxy(works), null).Groups.SelectMany(g => g.Rows), x => x.Name == "PC 설정대로 웹 접속" && x.Value == word);
+            }
+        }
+
+        [Fact]
         public void One_plain_fact_per_line()
         {
             var text = ReportText.Build(Reports.WeakWifi());

@@ -23,7 +23,12 @@ namespace InternetDoctor.Tests.Scanning
         static Measurements WithGateway(Measurements m, double ms) => m with { Path = m.Path with { Gateway = Ping(ms) } };
         static Measurements WithDownload(Measurements m, double? d) => m with { DownloadMbps = d };
         static Measurements Metered(Measurements m) => m with { Pc = m.Pc with { IsMetered = true } };
-        static Measurements Offline(Measurements m) => m with { Path = m.Path with { Online = false } };
+        static IReadOnlyList<SiteMeasure> NoSites(Measurements m) => m.Sites.Select(s => s with { ConnectMs = null }).ToList();
+        static Measurements Offline(Measurements m) => m with { Path = m.Path with { Online = false }, Sites = NoSites(m) };
+        static Measurements DeadDns(bool? names) => Fakes.HealthyWired() with
+            { NamesResolve = names, Dns = Fakes.HealthyWired().Dns with { Current = new DnsServerResult("current", 10, 0, null) } };
+        static Measurements DeadProxy(bool? web) => Fakes.HealthyWired() with
+            { WebWorks = web, Pc = Fakes.HealthyWired().Pc with { Proxy = new ProxyInfo(true, "x:1", false, false) } };
         static Task<bool> Yes() => Task.FromResult(true);
 
         static Task<Report> Run(FakeProbes p, Func<Task<bool>>? confirm = null, Stages? stages = null, CancellationToken ct = default) =>
@@ -150,7 +155,11 @@ namespace InternetDoctor.Tests.Scanning
             yield return ("router-isp slow (latency)", w with { Path = w.Path with { IspHop = Ping(60) } }, new[] { "Path" });
             yield return ("isp-site slow", w with { Sites = slowSites }, new[] { "Sites" });
             yield return ("dns slow", w with { Dns = new DnsMeasure(new DnsServerResult("current", 10, 10, 100), w.Dns.Candidates) }, new[] { "Dns" });
-            yield return ("proxy (offline too)", w with { Pc = w.Pc with { Proxy = new ProxyInfo(true, "x:1", false, false) } }, new[] { "Pc", "Path", "Dns" });
+            yield return ("dead proxy, web fails", DeadProxy(false), new[] { "Web", "Pc", "Path", "Dns", "Web" });
+            yield return ("dead proxy, web works", DeadProxy(true), new[] { "Web", "Pc", "Web" });
+            yield return ("dead dns, names fail", DeadDns(false), new[] { "Names", "Pc", "Path", "Dns", "Names" });
+            yield return ("dead dns, names work", DeadDns(true), new[] { "Names", "Dns", "Names" });
+            yield return ("dead dns, offline", Offline(DeadDns(false)), new[] { "Pc", "Path", "Dns", "Sites" });
             yield return ("auto-tuning", w with { Pc = w.Pc with { AutoTuning = new AutoTuningInfo("restricted", false) } }, new[] { "Pc", "Download" });
             yield return ("update sharing", w with { Pc = w.Pc with { Sharing = new UpdateSharing(5, 1, false) } }, new[] { "Pc" });
             yield return ("app usage", w with { Pc = w.Pc with { UsageMbps = 10 } }, new[] { "Pc" });
@@ -158,7 +167,7 @@ namespace InternetDoctor.Tests.Scanning
             yield return ("cable", w with { Pc = w.Pc with { Adapter = w.Pc.Adapter! with { LinkMbps = 100 } } }, new[] { "Pc" });
             yield return ("vpn + slow sites", w with { Pc = w.Pc with { VpnActive = true }, Sites = slowSites }, new[] { "Pc", "Sites" });
             yield return ("vpn + low download", WithDownload(w with { Pc = w.Pc with { VpnActive = true } }, 5), new[] { "Pc", "Download" });
-            yield return ("offline", Offline(w), new[] { "Pc", "Path", "Dns" });
+            yield return ("offline", Offline(w), new[] { "Pc", "Path", "Dns", "Sites" });
         }
 
         public static IEnumerable<object[]> Rows() => Cases().Select((_, i) => new object[] { i });
@@ -215,8 +224,9 @@ namespace InternetDoctor.Tests.Scanning
         {
             var p = FakeProbes.From(Fakes.HealthyWired());
             p.Path = i => (i == 0 ? Offline(Fakes.HealthyWired()) : Fakes.HealthyWired()).Path;
+            p.Sites = i => (i == 0 ? Offline(Fakes.HealthyWired()) : Fakes.HealthyWired()).Sites;
             var r = await Run(p);
-            Assert.Equal(new[] { "Pc", "Path", "Dns" }, Tail(p));
+            Assert.Equal(new[] { "Pc", "Path", "Dns", "Sites" }, Tail(p));
             Assert.Equal(0, p.Count("Download"));
             Assert.Equal(Overall.Healthy, r.Overall);
         }
@@ -226,8 +236,11 @@ namespace InternetDoctor.Tests.Scanning
         {
             var p = FakeProbes.From(Fakes.HealthyWired(), 5);
             p.Path = i => (i == 0 ? Fakes.HealthyWired() : Offline(Fakes.HealthyWired())).Path;
-            await Run(p);
+            p.Sites = i => (i == 0 ? Fakes.HealthyWired() : Offline(Fakes.HealthyWired())).Sites;
+            var r = await Run(p);
             Assert.Equal(1, p.Count("Download"));
+            Assert.Equal(2, p.Count("Sites")); // 예전에 잰 사이트를 지금도 된다는 증거로 쓰지 않는다
+            Assert.Equal(Overall.Offline, r.Overall);
         }
 
         // ---- 종량제 ----
@@ -294,6 +307,72 @@ namespace InternetDoctor.Tests.Scanning
                 Assert.Equal(ctx.ThreadId, askedOn);
             }
             finally { ctx.Dispose(); }
+        }
+
+        // ---- 경로 확인은 실패했지만 사이트는 되는 PC ----
+
+        /// <summary>경로 확인 대상만 막힌 망. 측정은 정상으로 끝났고 Online만 false다.</summary>
+        [Theory, InlineData(true), InlineData(false)]
+        public async Task Working_sites_mean_online_whatever_the_path_check_says(bool routerReplies)
+        {
+            var w = Fakes.HealthyWired();
+            var silent = new PingStats(50, 0, null);
+            var p = FakeProbes.From(w with { Path = new PathMeasure(routerReplies ? w.Path.Gateway : silent, null, false, silent, false) });
+            var r = await Run(p);
+            Assert.True(r.Data.Path.Online);
+            Assert.DoesNotContain(SegmentStatus.Broken, r.Segments.Values);
+            Assert.Equal((Overall.Healthy, 200d), (r.Overall, r.Data.DownloadMbps!.Value));
+            Assert.Equal(SegmentStatus.Normal, r.Segments[Segment.IspSite]);
+        }
+
+        // ---- 답하지 않는 서버가 정말 인터넷을 막는지 ----
+
+        [Fact]
+        public async Task Proof_is_measured_only_for_a_dead_server()
+        {
+            var w = Fakes.HealthyWired();
+            foreach (var m in new[] { w, WithGateway(w, 60), Offline(w), w with { Dns = w.Dns with { Current = new DnsServerResult("current", 10, 10, 100) } } })
+            {
+                var p = FakeProbes.From(m);
+                var r = await Run(p);
+                Assert.Equal((0, 0), (p.Count("Names"), p.Count("Web")));
+                Assert.Equal(((bool?)null, (bool?)null), (r.Data.NamesResolve, r.Data.WebWorks));
+            }
+        }
+
+        [Fact]
+        public async Task Proof_result_decides_between_offline_and_a_problem()
+        {
+            foreach (var works in new bool?[] { false, true, null })
+                foreach (var m in new[] { DeadDns(works), DeadProxy(works) })
+                {
+                    var r = await Run(FakeProbes.From(m));
+                    Assert.Equal(works == false ? Overall.Offline : Overall.Problems, r.Overall);
+                    Assert.Equal((m.NamesResolve, m.WebWorks), (r.Data.NamesResolve, r.Data.WebWorks));
+                }
+        }
+
+        [Fact]
+        public async Task Proof_that_changes_or_throws_is_not_offline()
+        {
+            var p = FakeProbes.From(DeadDns(false));
+            p.Names = i => i > 0;
+            Assert.Equal(Overall.Problems, (await Run(p)).Overall);
+            p = FakeProbes.From(DeadProxy(false));
+            p.Web = _ => throw new InvalidOperationException("boom");
+            Assert.Equal(Overall.Problems, (await Run(p)).Overall);
+        }
+
+        /// <summary>다시 재니 서버가 멀쩡하면 첫 번의 값이 남지 않는다.</summary>
+        [Fact]
+        public async Task Proof_of_a_problem_that_went_away_is_dropped()
+        {
+            var p = FakeProbes.From(DeadDns(false));
+            p.Dns = i => (i == 0 ? DeadDns(false) : Fakes.HealthyWired()).Dns;
+            var stages = new Stages();
+            var r = await Run(p, stages: stages);
+            Assert.Equal((Overall.Healthy, (bool?)null, 1), (r.Overall, r.Data.NamesResolve, p.Count("Names")));
+            Assert.Equal(1, stages.List.Count(s => s == ScanStage.Recheck));
         }
 
         // ---- 예외 ----

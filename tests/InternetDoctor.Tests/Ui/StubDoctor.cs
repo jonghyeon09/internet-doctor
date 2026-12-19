@@ -77,12 +77,13 @@ namespace InternetDoctor.Tests.Ui
             var r = Fixable();
             return Of(r.Data with { Pc = r.Data.Pc with { IsLaptop = true } });
         }
-        public static Report DeadDns()
+        /// <summary>names와 web은 그래도 인터넷이 되는지. false면 정말 안 되는 것을 확인했고, null이면 알 수 없다.</summary>
+        public static Report DeadDns(bool? names = false)
         {
             var m = Fakes.HealthyWired();
-            return Of(m with { Dns = m.Dns with { Current = new DnsServerResult("current", 10, 0, null) } });
+            return Of(m with { NamesResolve = names, Dns = m.Dns with { Current = new DnsServerResult("current", 10, 0, null) } });
         }
-        public static Report DeadProxy() => Pc(Fakes.HealthyWired(), pc => pc with { Proxy = new ProxyInfo(true, "203.0.113.77:8080", false, false) });
+        public static Report DeadProxy(bool? web = false) => Pc(Fakes.HealthyWired() with { WebWorks = web }, pc => pc with { Proxy = new ProxyInfo(true, "203.0.113.77:8080", false, false) });
         public static Report WeakWifi() => Pc(Fakes.HealthyWifi(), pc => pc with { Wifi = new WifiInfo(32, true, false) });
         public static Report SlowWifi24()
         {
@@ -146,6 +147,7 @@ namespace InternetDoctor.Tests.Ui
         {
             Healthy(), Fixable(), Laptop(), DeadDns(), DeadProxy(), WeakWifi(), SlowWifi24(), SlowRouter(true), SlowRouter(false), SlowIsp(), SlowSites(),
             OneSlowSite(), Unknown(), Offline(true), Offline(false), Offline(false, true), Offline(false, null), Vpn(), AppUsage(), Cable(), WifiDenied(),
+            DeadDns(true), DeadDns(null), DeadProxy(true), DeadProxy(null), Of(DeadDns(true).Data with { Pc = DeadDns().Data.Pc with { IsManaged = true } }),
             Managed(), ManualDns(true), ManualDns(false), SharingMode(99), SharingMode(null),
             Of(Vpn().Data with { Dns = Fixable().Data.Dns }), Of(Fixable().Data with { Pc = Fixable().Data.Pc with { Adapter = null } }),
             Of(Healthy().Data with { DownloadMbps = null }),

@@ -14,8 +14,10 @@ namespace InternetDoctor.Tests.Judging
         static Measurements SlowGateway(Measurements m, double ms = 30) => m with { Path = m.Path with { Gateway = Ping(ms) } };
         static Measurements Restricted(Measurements m) =>
             m with { Pc = m.Pc with { AutoTuning = new AutoTuningInfo("restricted", false) } };
-        static Measurements DeadDns(Measurements m) =>
-            m with { Dns = new DnsMeasure(new DnsServerResult("current", 10, 0, null), new List<DnsServerResult> { new DnsServerResult("google", 10, 10, 12) }) };
+        /// <summary>첫 DNS 서버가 죽었다. names는 그래도 윈도우를 통해 이름이 풀리는지다.</summary>
+        static Measurements DeadDns(Measurements m, bool? names = false) =>
+            m with { NamesResolve = names, Dns = new DnsMeasure(new DnsServerResult("current", 10, 0, null), new List<DnsServerResult> { new DnsServerResult("google", 10, 10, 12) }) };
+        static Measurements DeadProxy(bool? web) => Fakes.HealthyWired() with { WebWorks = web, Pc = Fakes.HealthyWired().Pc with { Proxy = new ProxyInfo(true, "x", false, false) } };
 
         static Report B(Measurements m, DateTime? at = null) => ReportJudge.Build(m, at ?? T1);
 
@@ -47,14 +49,48 @@ namespace InternetDoctor.Tests.Judging
         [Fact] public void BlockedByPcSettings_true_for_dead_dns_and_dead_proxy_false_for_slow_dns()
         {
             Assert.True(ReportJudge.BlockedByPcSettings(B(DeadDns(Fakes.HealthyWired()))));
-            var proxy = Fakes.HealthyWired() with { Pc = Fakes.HealthyWired().Pc with { Proxy = new ProxyInfo(true, "x", false, false) } };
-            Assert.True(ReportJudge.BlockedByPcSettings(B(proxy)));
+            Assert.True(ReportJudge.BlockedByPcSettings(B(DeadProxy(false))));
             var slow = Fakes.HealthyWired() with
             {
                 Dns = new DnsMeasure(new DnsServerResult("current", 10, 10, 90), new List<DnsServerResult> { new DnsServerResult("google", 10, 10, 12) }),
             };
             Assert.False(ReportJudge.BlockedByPcSettings(B(slow)));
             Assert.False(ReportJudge.BlockedByPcSettings(B(Fakes.HealthyWired())));
+        }
+
+        /// <summary>윈도우는 두 번째 DNS 서버로 넘어가고, 죽은 프록시는 일부 접속에만 쓰일 수 있다. 정말 안 되는 것을 확인했을 때만 인터넷이 안 된다고 한다.</summary>
+        [Theory, InlineData(true), InlineData(null)]
+        public void Dead_server_is_only_a_problem_unless_the_internet_really_fails(bool? works)
+        {
+            foreach (var m in new[] { DeadDns(Fakes.HealthyWired(), works), DeadProxy(works) })
+            {
+                var r = B(m);
+                Assert.Equal((Overall.Problems, false), (r.Overall, ReportJudge.BlockedByPcSettings(r)));
+                Assert.True(Assert.Single(r.Problems).CanFix);
+                Assert.DoesNotContain(SegmentStatus.Broken, r.Segments.Values);
+                Assert.Equal(Overall.Problems, ReportJudge.Confirm(r, B(m, T2), false).Overall);
+            }
+        }
+
+        /// <summary>회선이 끊겼으면 이름이나 웹이 안 되는 것은 PC 설정의 증거가 아니다.</summary>
+        [Fact] public void A_broken_line_is_not_blamed_on_pc_settings()
+        {
+            foreach (var m in new[] { DeadDns(Fakes.HealthyWired()), DeadProxy(false) })
+            {
+                var r = B(m with { Path = m.Path with { Online = false } });
+                Assert.Equal((Overall.Offline, false), (r.Overall, ReportJudge.BlockedByPcSettings(r)));
+            }
+        }
+
+        [Theory]
+        [InlineData(false, false, Overall.Offline)]
+        [InlineData(true, false, Overall.Problems)]
+        [InlineData(null, false, Overall.Problems)]
+        [InlineData(false, true, Overall.Problems)]
+        public void The_internet_fails_only_if_it_failed_both_times(bool? first, bool? second, object overall)
+        {
+            Assert.Equal(overall, ReportJudge.Confirm(B(DeadDns(Fakes.HealthyWired(), first)), B(DeadDns(Fakes.HealthyWired(), second), T2), false).Overall);
+            Assert.Equal(overall, ReportJudge.Confirm(B(DeadProxy(first)), B(DeadProxy(second), T2), false).Overall);
         }
 
         [Fact] public void Dead_dns_without_usable_candidate_is_not_Offline()

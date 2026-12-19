@@ -20,6 +20,8 @@ namespace InternetDoctor.Tests.Scanning
         public Func<int, DnsMeasure> Dns = _ => throw new InvalidOperationException("Dns not set");
         public Func<int, IReadOnlyList<SiteMeasure>> Sites = _ => throw new InvalidOperationException("Sites not set");
         public Func<int, double?> Download = _ => throw new InvalidOperationException("Download not set");
+        public Func<int, bool?> Names = _ => throw new InvalidOperationException("Names not set");
+        public Func<int, bool?> Web = _ => throw new InvalidOperationException("Web not set");
         /// <summary>측정이 시작될 때 부르는 후크(이름, 토큰). 취소 시험에서 멈춰 세우는 데 쓴다.</summary>
         public Func<string, CancellationToken, Task>? Gate;
 
@@ -29,7 +31,7 @@ namespace InternetDoctor.Tests.Scanning
         {
             var p = new FakeProbes
             {
-                Pc = _ => m.Pc, Path = _ => m.Path, Dns = _ => m.Dns, Sites = _ => m.Sites,
+                Pc = _ => m.Pc, Path = _ => m.Path, Dns = _ => m.Dns, Sites = _ => m.Sites, Names = _ => m.NamesResolve, Web = _ => m.WebWorks,
             };
             p.Download = i => downloads.Length == 0 ? m.DownloadMbps : downloads[Math.Min(i, downloads.Length - 1)];
             return p;
@@ -56,5 +58,7 @@ namespace InternetDoctor.Tests.Scanning
         public Task<DnsMeasure> MeasureDnsAsync(PcState pc, CancellationToken ct) => Run("Dns", Dns, ct);
         public Task<IReadOnlyList<SiteMeasure>> MeasureSitesAsync(CancellationToken ct) => Run("Sites", Sites, ct);
         public Task<double?> MeasureDownloadAsync(CancellationToken ct) => Run("Download", Download, ct);
+        public Task<bool?> NamesResolveAsync(CancellationToken ct) => Run("Names", Names, ct);
+        public Task<bool?> WebWorksAsync(CancellationToken ct) => Run("Web", Web, ct);
     }
 }

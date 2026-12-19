@@ -29,8 +29,10 @@ namespace InternetDoctor.Ui
             if (settingsChanged) lines.Insert(2, Names.SettingsChanged);
             lines.AddRange(Segments(r));
             lines.AddRange(Dns(r.Data.Dns));
+            if (r.Data.NamesResolve is bool names) lines.Add(Line(T.NamesResolve, T.Works(names)));
             lines.AddRange(Sites(r));
             lines.AddRange(Settings(r.Data.Pc));
+            if (r.Data.WebWorks is bool web) lines.Add(Line(T.WebWorks, T.Works(web)));
             lines.AddRange(Problems(r));
             return string.Join(Separator, lines) + Separator;
         }

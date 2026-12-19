@@ -26,11 +26,29 @@ namespace InternetDoctor.Tests.Ui
             new object[] { Reports.Unknown(), "찾은 문제가 없어요" },
             new object[] { Reports.DeadDns(), "PC 설정 때문에 인터넷이 안 돼요" },
             new object[] { Reports.DeadProxy(), "PC 설정 때문에 인터넷이 안 돼요" },
+            new object[] { Reports.DeadDns(true), "고치면 좋을 점을 찾았어요" },
+            new object[] { Reports.DeadDns(null), "고치면 좋을 점을 찾았어요" },
+            new object[] { Reports.DeadProxy(true), "고치면 좋을 점을 찾았어요" },
+            new object[] { Reports.DeadProxy(null), "고치면 좋을 점을 찾았어요" },
             new object[] { Reports.Offline(true), "인터넷이 끊겨 있어요" },
         };
 
         [Theory, MemberData(nameof(Headlines), DisableDiscoveryEnumeration = true)]
         internal void Headline(Report report, string expected) => Assert.Equal(expected, Copy.Headline(report));
+
+        /// <summary>정말 안 되는 것을 확인했을 때만 인터넷이나 주소 찾기가 안 된다고 한다. 아니면 서버가 답하지 않는다고만 한다.</summary>
+        [Theory, InlineData(true), InlineData(null)]
+        public void A_dead_server_that_stops_nothing_is_not_called_an_outage(bool? works)
+        {
+            var managed = Reports.DeadDns(works).Data;
+            foreach (var r in new[] { Reports.DeadDns(works), Reports.DeadProxy(works), Reports.Of(managed with { Pc = managed.Pc with { IsManaged = true } }) })
+            {
+                var texts = Texts(Model(r)).ToList();
+                Assert.Contains(texts, t => t.Contains("서버가 답하지 않아요"));
+                Assert.DoesNotContain(texts, t => t.Contains("안 돼요") || t.Contains("찾지 못하고") || t.Contains("끊"));
+            }
+            Assert.Contains(Texts(Model(Reports.DeadDns())), t => t == "사이트 주소를 찾지 못하고 있어요");
+        }
 
         static ResultModel Model(Report r) => new ResultModel(r, new AppFinder(), () => { });
 

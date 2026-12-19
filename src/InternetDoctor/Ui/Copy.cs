@@ -103,15 +103,17 @@ namespace InternetDoctor.Ui
         {
             ProblemId.Dns => new Note(AddressTitle(m), ProblemJudge.DnsDead(m)
                 ? $"답하는 주소 서버({ServerName(p.Detail)})로 바꿔요" : $"더 빠른 주소 서버({ServerName(p.Detail)})로 바꿔요"),
-            ProblemId.Proxy => new Note(DeadMiddleTitle, "중간 서버를 거치지 않고 바로 연결하게 바꿔요"),
+            ProblemId.Proxy => new Note(MiddleTitle(m), "중간 서버를 거치지 않고 바로 연결하게 바꿔요"),
             ProblemId.AutoTuning => new Note(LimitedTitle, "제한을 풀고 윈도우 기본값으로 돌려요"),
             _ => new Note(SharingTitle, "다른 PC로 보내는 공유를 꺼요"),
         };
 
-        const string DeadMiddleTitle = "답하지 않는 중간 서버를 거치게 돼 있어요";
+        /// <summary>웹이 정말 안 되는 것을 확인하지 못했으면, 서버가 답하지 않는다고만 한다.</summary>
+        static string MiddleTitle(Measurements m) => m.WebWorks == false ? "답하지 않는 중간 서버를 거치게 돼 있어요" : "정해 둔 중간 서버가 답하지 않아요";
         const string LimitedTitle = "내려받는 속도가 제한돼 있어요";
         const string SharingTitle = "윈도우 업데이트 공유가 회선을 써요";
-        static string AddressTitle(Measurements m) => ProblemJudge.DnsDead(m) ? "사이트 주소를 찾지 못하고 있어요" : "사이트 주소를 찾는 속도가 느려요";
+        static string AddressTitle(Measurements m) => !ProblemJudge.DnsDead(m) ? "사이트 주소를 찾는 속도가 느려요"
+            : m.NamesResolve == false ? "사이트 주소를 찾지 못하고 있어요" : "지금 쓰는 주소 서버가 답하지 않아요";
         static string ServerName(string? key) => key switch { "cloudflare" => "Cloudflare", "google" => "Google", "kt" => "KT", _ => "다른 회사" };
 
         /// <summary>이 프로그램이 고치지 않는 문제와 해볼 일.</summary>
@@ -121,7 +123,7 @@ namespace InternetDoctor.Ui
             switch (p.Id)
             {
                 case ProblemId.Dns: return new Note(AddressTitle(r.Data), WhyNotAddress(pc));
-                case ProblemId.Proxy: return new Note(DeadMiddleTitle, Managed);
+                case ProblemId.Proxy: return new Note(MiddleTitle(r.Data), Managed);
                 case ProblemId.AutoTuning: return new Note(LimitedTitle, Managed);
                 case ProblemId.UpdateSharing:
                     return new Note(SharingTitle, pc.IsManaged || pc.Sharing.ByPolicy ? Managed
@@ -343,11 +345,13 @@ namespace InternetDoctor.Ui
             public const string TakenAt = "검사 시각", Connection = "연결 방식", Wired = "유선", Wifi = "와이파이", Link = "연결 속도",
                 Download = "다운로드 속도", Usage = "재기 전 PC 사용량", Gateway = "공유기", IspHop = "첫 통신사 장비", Anchor = "인터넷 기준 서버",
                 CurrentDns = "지금 쓰는 DNS", Vpn = "VPN", Proxy = "프록시", AutoTuning = "TCP 자동 조정", Sharing = "업데이트 공유 업로드",
-                Signal = "와이파이 신호", Band = "와이파이 대역", On = "켜짐", Off = "꺼짐";
+                NamesResolve = "윈도우로 주소 찾기", WebWorks = "PC 설정대로 웹 접속", Signal = "와이파이 신호", Band = "와이파이 대역", On = "켜짐", Off = "꺼짐";
             public const string WifiDenied = "와이파이 신호를 확인할 수 없음";
             public const string WifiDeniedHelp = "윈도우의 위치 권한이 꺼져 있으면 신호를 읽을 수 없어요. 권한을 켜고 다시 검사하면 신호가 보여요.";
             public const string OpenLocation = "위치 권한 설정 열기";
 
+            /// <summary>잰 값에만 쓴다.</summary>
+            public static string Works(bool value) => value ? "됨" : "안 됨";
             public static string Ms(double? value) => value is double v ? Round(v) + " ms" : Unknown;
             public static string Mbps(double? value) => value is double v ? Round(v) + " Mbps" : Unknown;
             public static string Percent(int? value) => value is int v ? v + "%" : Unknown;
