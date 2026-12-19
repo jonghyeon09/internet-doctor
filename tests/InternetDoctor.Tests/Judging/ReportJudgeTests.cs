@@ -11,7 +11,7 @@ namespace InternetDoctor.Tests.Judging
     {
         static readonly DateTime T1 = new DateTime(2026, 12, 19, 10, 0, 0), T2 = T1.AddMinutes(1);
         static PingStats Ping(double ms) => new PingStats(Thresholds.PingCount, Thresholds.PingCount, ms);
-        static Measurements SlowGateway(Measurements m, double ms = 30) => m with { Path = m.Path with { Gateway = Ping(ms) } };
+        static Measurements SlowGateway(Measurements m, double ms = 30) => m with { Path = m.Path with { Gateway = Ping(ms), IspHop = Ping(ms + 20), Anchor = Ping(ms + 25) } };
         static Measurements Restricted(Measurements m) =>
             m with { Pc = m.Pc with { AutoTuning = new AutoTuningInfo("restricted", false) } };
         /// <summary>첫 DNS 서버가 죽었다. names는 그래도 윈도우를 통해 이름이 풀리는지다.</summary>

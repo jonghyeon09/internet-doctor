@@ -34,7 +34,7 @@ namespace InternetDoctor.Tests.Judging
         public void Wifi_latency_20_is_ok_21_is_slow()
         {
             var ok = WithPath(Fakes.HealthyWifi(), p => p with { Gateway = Ping(20), IspHop = Ping(25) });
-            var slow = WithPath(Fakes.HealthyWifi(), p => p with { Gateway = Ping(21), IspHop = Ping(25) });
+            var slow = WithPath(Fakes.HealthyWifi(), p => p with { Gateway = Ping(21), IspHop = Ping(51), Anchor = Ping(51) });
             Expect(ok, N, N, N);
             Assert.Equal(S, SegmentJudge.Judge(slow).Status[Segment.PcRouter]);
         }
@@ -43,7 +43,41 @@ namespace InternetDoctor.Tests.Judging
         public void Wired_latency_5_is_ok_6_is_slow()
         {
             Expect(WithPath(Fakes.HealthyWired(), p => p with { Gateway = Ping(5), IspHop = Ping(8) }), N, N, N);
-            Assert.Equal(S, SegmentJudge.Judge(WithPath(Fakes.HealthyWired(), p => p with { Gateway = Ping(6), IspHop = Ping(8) })).Status[Segment.PcRouter]);
+            Assert.Equal(S, SegmentJudge.Judge(WithPath(Fakes.HealthyWired(), p => p with { Gateway = Ping(6), IspHop = Ping(36), Anchor = Ping(36) })).Status[Segment.PcRouter]);
+        }
+
+        /// <summary>장비는 자기에게 온 질문에는 늦게 답하면서도 지나가는 데이터는 빨리 넘겨준다. 더 먼 곳이 제 기준 안이면 느린 것이 아니다.
+        /// 더 먼 곳의 기준은 공유기 기준 + 30ms다(유선 35, 와이파이 50).</summary>
+        [Theory]
+        [InlineData(false, 60d, 35d, 90d, false)]
+        [InlineData(false, 60d, 36d, 35d, false)]
+        [InlineData(false, 60d, 36d, 36d, true)]
+        [InlineData(false, 60d, null, 35d, false)]
+        [InlineData(false, 60d, null, null, true)]
+        [InlineData(true, 60d, 50d, null, false)]
+        [InlineData(true, 60d, 51d, 51d, true)]
+        public void Router_that_answers_late_but_forwards_fast_is_not_slow(bool wifi, double gateway, double? hop, double? anchor, bool isSlow)
+        {
+            PingStats Far(double? ms) => ms is double v ? Ping(v) : Silent;
+            var m = WithPath(wifi ? Fakes.HealthyWifi() : Fakes.HealthyWired(), p => p with { Gateway = Ping(gateway), IspHop = Far(hop), Anchor = Far(anchor) });
+            Assert.Equal(isSlow ? S : N, SegmentJudge.Judge(m).Status[Segment.PcRouter]);
+        }
+
+        [Theory]
+        [InlineData(false, 35d, N)]
+        [InlineData(false, 36d, S)]
+        [InlineData(false, null, S)]
+        [InlineData(true, 50d, N)]
+        [InlineData(true, 51d, S)]
+        public void Provider_device_that_answers_late_but_forwards_fast_is_not_slow(bool wifi, double? anchor, object expected) =>
+            Expect(WithPath(wifi ? Fakes.HealthyWifi() : Fakes.HealthyWired(), p => p with { IspHop = Ping(120), Anchor = anchor is double ms ? Ping(ms) : Silent }), N, (SegmentStatus)expected, N);
+
+        /// <summary>손실 규칙은 지연과 따로다. 먼 곳의 지연이 빨라도 손실이 거기까지 보이면 느린 것이다.</summary>
+        [Fact]
+        public void Fast_far_target_does_not_hide_loss()
+        {
+            Expect(WithPath(Fakes.HealthyWired(), p => p with { Gateway = Lossy(10, 60), IspHop = Lossy(10, 8), Anchor = Lossy(10, 15) }), S, U, N);
+            Expect(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Lossy(10, 90), Anchor = Lossy(10, 15) }), N, S, N);
         }
 
         [Fact]
@@ -74,7 +108,7 @@ namespace InternetDoctor.Tests.Judging
         public void Isp_extra_30_is_ok_31_is_slow()
         {
             Expect(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(31) }), N, N, N);
-            Expect(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32) }), N, S, N);
+            Expect(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32), Anchor = Ping(36) }), N, S, N);
         }
 
         [Fact]
@@ -120,7 +154,7 @@ namespace InternetDoctor.Tests.Judging
         [Fact]
         public void Download_9_when_router_slow_is_unknown()
         {
-            var m = WithPath(Fakes.HealthyWired() with { DownloadMbps = 9 }, p => p with { Gateway = Ping(6), IspHop = Ping(8) });
+            var m = WithPath(Fakes.HealthyWired() with { DownloadMbps = 9 }, p => p with { Gateway = Ping(6), IspHop = Ping(36), Anchor = Ping(36) });
             Expect(m, S, U, N);
         }
 
@@ -129,7 +163,7 @@ namespace InternetDoctor.Tests.Judging
         [Fact]
         public void Ambiguous_slow_becomes_unknown()
         {
-            var r = SegmentJudge.Judge(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32), HopsAmbiguous = true }));
+            var r = SegmentJudge.Judge(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32), Anchor = Ping(36), HopsAmbiguous = true }));
             Assert.Equal(U, r.Status[Segment.RouterIsp]);
             Assert.False(r.DownloadWasReason);
         }
@@ -140,7 +174,7 @@ namespace InternetDoctor.Tests.Judging
 
         [Fact]
         public void Vpn_active_turns_slow_into_unknown() =>
-            Expect(WithPc(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32) }), p => p with { VpnActive = true }), N, U, N);
+            Expect(WithPc(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32), Anchor = Ping(36) }), p => p with { VpnActive = true }), N, U, N);
 
         [Fact]
         public void Hop_silent_with_good_download_is_normal() =>
@@ -194,11 +228,11 @@ namespace InternetDoctor.Tests.Judging
 
         [Fact]
         public void Site_slow_after_subtracting_hop_is_slow() =>
-            Expect(WithSites(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32) }), 500, 500, 20, 20), N, S, S);
+            Expect(WithSites(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32), Anchor = Ping(36) }), 500, 500, 20, 20), N, S, S);
 
         [Fact]
         public void Site_slow_only_before_subtracting_is_unknown() =>
-            Expect(WithSites(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32) }), 320, 320, 20, 20), N, S, U);
+            Expect(WithSites(WithPath(Fakes.HealthyWired(), p => p with { IspHop = Ping(32), Anchor = Ping(36) }), 320, 320, 20, 20), N, S, U);
 
         [Fact]
         public void Ambiguous_hops_site_slow_becomes_unknown() =>

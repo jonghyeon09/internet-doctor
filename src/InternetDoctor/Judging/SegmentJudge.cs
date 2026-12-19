@@ -45,11 +45,16 @@ namespace InternetDoctor.Judging
         static SegmentStatus JudgePcRouter(Measurements m)
         {
             var gw = m.Path.Gateway;
-            double limit = m.Pc.Adapter!.IsWifi ? Thresholds.GatewayWifiMs : Thresholds.GatewayWiredMs;
-            if (gw.MedianMs is double ms && ms > limit) return SegmentStatus.Slow;
+            if (gw.MedianMs is double ms && ms > GatewayLimit(m) && !IsFast(m, m.Path.IspHop) && !IsFast(m, m.Path.Anchor)) return SegmentStatus.Slow;
             if (LossConfirmed(gw, m.Path.IspHop, m.Path.Anchor)) return SegmentStatus.Slow;
             return SegmentStatus.Normal;
         }
+
+        static double GatewayLimit(Measurements m) => m.Pc.Adapter?.IsWifi == true ? Thresholds.GatewayWifiMs : Thresholds.GatewayWiredMs;
+
+        /// <summary>공유기보다 먼 곳(통신사 장비, 바깥 서버)의 응답이 제 기준 안인지. 장비는 측정 응답만 늦게 하면서 데이터는 빨리 넘겨주는 일이 흔해서,
+        /// 더 먼 곳이 빠르면 그 앞 장비의 지연은 느리다는 증거가 아니다.</summary>
+        static bool IsFast(Measurements m, PingStats? farther) => farther?.MedianMs <= GatewayLimit(m) + Thresholds.IspExtraMs;
 
         static SegmentStatus JudgeRouterIsp(Measurements m, SegmentStatus pc, out bool downloadReason)
         {
@@ -61,7 +66,7 @@ namespace InternetDoctor.Judging
 
             // 지연: 둘 다 중앙값이 있을 때만 게이트웨이와의 차이로 본다.
             bool latencySlow = hopReplies && path.Gateway.MedianMs is double g && hop!.MedianMs is double h
-                && h - g > Thresholds.IspExtraMs;
+                && h - g > Thresholds.IspExtraMs && !IsFast(m, path.Anchor);
             // 손실: 뒤쪽(Anchor)에서도 보여야 한다. PC-공유기가 느리면 이 근거로는 Slow로 만들지 않는다.
             bool lossSlow = hopReplies && LossConfirmed(hop!, path.Anchor);
 

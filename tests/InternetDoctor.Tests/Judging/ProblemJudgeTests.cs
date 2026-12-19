@@ -12,6 +12,7 @@ namespace InternetDoctor.Tests.Judging
         static Problem? Find(Measurements m, ProblemId id) => Run(m).FirstOrDefault(p => p.Id == id);
         static bool Has(Measurements m, ProblemId id) => Find(m, id) != null;
 
+        static PingStats Ping(double ms) => new PingStats(Thresholds.PingCount, Thresholds.PingCount, ms);
         static Measurements Pc(Measurements m, System.Func<PcState, PcState> f) => m with { Pc = f(m.Pc) };
         static Measurements Adapter(Measurements m, System.Func<AdapterInfo, AdapterInfo> f) => Pc(m, p => p with { Adapter = f(p.Adapter!) });
         static Measurements Dns(Measurements m, DnsServerResult cur, params DnsServerResult[] cands) =>
@@ -186,7 +187,7 @@ namespace InternetDoctor.Tests.Judging
             Fakes.HealthyWifi() with
             {
                 Pc = Fakes.HealthyWifi().Pc with { Wifi = new WifiInfo(signal, is24, denied) },
-                Path = Fakes.HealthyWifi().Path with { Gateway = new PingStats(Thresholds.PingCount, Thresholds.PingCount, gwMs) },
+                Path = Fakes.HealthyWifi().Path with { Gateway = Ping(gwMs), IspHop = Ping(gwMs + 30), Anchor = Ping(gwMs + 30) },
             };
 
         [Fact] public void Wifi_signal_49_yes_50_no()
@@ -219,7 +220,7 @@ namespace InternetDoctor.Tests.Judging
         {
             Measurements With(double ms) => Fakes.HealthyWired() with
             {
-                Path = Fakes.HealthyWired().Path with { Gateway = new PingStats(Thresholds.PingCount, Thresholds.PingCount, ms) },
+                Path = Fakes.HealthyWired().Path with { Gateway = Ping(ms), IspHop = Ping(ms + 30), Anchor = Ping(ms + 30) },
             };
             Assert.False(Has(With(5), ProblemId.SlowSegment));
             var p = Find(With(5.1), ProblemId.SlowSegment)!;
@@ -314,7 +315,7 @@ namespace InternetDoctor.Tests.Judging
         [Fact] public void RouterIsp_slow_alone_gives_SlowSegment()
         {
             var m = Fakes.HealthyWired();
-            m = m with { Path = m.Path with { IspHop = new PingStats(Thresholds.PingCount, Thresholds.PingCount, 50) } };
+            m = m with { Path = m.Path with { IspHop = new PingStats(Thresholds.PingCount, Thresholds.PingCount, 50), Anchor = new PingStats(Thresholds.PingCount, Thresholds.PingCount, 55) } };
             var seg = SegmentJudge.Judge(m).Status;
             Assert.Equal(SegmentStatus.Normal, seg[Segment.PcRouter]);
             Assert.Equal(SegmentStatus.Slow, seg[Segment.RouterIsp]);

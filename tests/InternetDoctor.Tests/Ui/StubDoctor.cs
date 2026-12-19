@@ -88,17 +88,17 @@ namespace InternetDoctor.Tests.Ui
         public static Report SlowWifi24()
         {
             var m = Fakes.HealthyWifi();
-            return Of(m with { Pc = m.Pc with { Wifi = new WifiInfo(80, true, false) }, Path = m.Path with { Gateway = new PingStats(50, 50, 48), IspHop = new PingStats(50, 50, 52) } });
+            return Of(m with { Pc = m.Pc with { Wifi = new WifiInfo(80, true, false) }, Path = m.Path with { Gateway = new PingStats(50, 50, 48), IspHop = new PingStats(50, 50, 52), Anchor = new PingStats(50, 50, 58) } });
         }
         public static Report SlowRouter(bool wifi)
         {
             var m = wifi ? Fakes.HealthyWifi() : Fakes.HealthyWired();
-            return Of(m with { Path = m.Path with { Gateway = new PingStats(50, 50, 48), IspHop = new PingStats(50, 50, 52) } });
+            return Of(m with { Path = m.Path with { Gateway = new PingStats(50, 50, 48), IspHop = new PingStats(50, 50, 52), Anchor = new PingStats(50, 50, 58) } });
         }
         public static Report SlowIsp()
         {
             var m = Fakes.HealthyWired();
-            return Of(m with { Path = m.Path with { IspHop = new PingStats(50, 50, 70) } });
+            return Of(m with { Path = m.Path with { IspHop = new PingStats(50, 50, 70), Anchor = new PingStats(50, 50, 76) } });
         }
         public static Report SlowSites()
         {

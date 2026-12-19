@@ -20,7 +20,7 @@ namespace InternetDoctor.Tests.Scanning
         }
 
         static PingStats Ping(double ms) => new PingStats(Thresholds.PingCount, Thresholds.PingCount, ms);
-        static Measurements WithGateway(Measurements m, double ms) => m with { Path = m.Path with { Gateway = Ping(ms) } };
+        static Measurements WithGateway(Measurements m, double ms) => m with { Path = m.Path with { Gateway = Ping(ms), IspHop = Ping(ms + 20), Anchor = Ping(ms + 25) } };
         static Measurements WithDownload(Measurements m, double? d) => m with { DownloadMbps = d };
         static Measurements Metered(Measurements m) => m with { Pc = m.Pc with { IsMetered = true } };
         static IReadOnlyList<SiteMeasure> NoSites(Measurements m) => m.Sites.Select(s => s with { ConnectMs = null }).ToList();
@@ -152,7 +152,7 @@ namespace InternetDoctor.Tests.Scanning
             var slowSites = new List<SiteMeasure> { new SiteMeasure("a", 500), new SiteMeasure("b", 500), new SiteMeasure("c", 20), new SiteMeasure("d", 20) };
 
             yield return ("pc-router slow", WithGateway(w, 30), new[] { "Path" });
-            yield return ("router-isp slow (latency)", w with { Path = w.Path with { IspHop = Ping(60) } }, new[] { "Path" });
+            yield return ("router-isp slow (latency)", w with { Path = w.Path with { IspHop = Ping(60), Anchor = Ping(65) } }, new[] { "Path" });
             yield return ("isp-site slow", w with { Sites = slowSites }, new[] { "Sites" });
             yield return ("dns slow", w with { Dns = new DnsMeasure(new DnsServerResult("current", 10, 10, 100), w.Dns.Candidates) }, new[] { "Dns" });
             yield return ("dead proxy, web fails", DeadProxy(false), new[] { "Web", "Pc", "Path", "Dns", "Web" });
