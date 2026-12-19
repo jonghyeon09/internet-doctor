@@ -149,6 +149,9 @@ namespace InternetDoctor.Tests.Ui
             var gap = Reports.SlowIsp();
             gap = gap with { Segments = new Dictionary<Segment, SegmentStatus> { [Segment.PcRouter] = SegmentStatus.Unknown, [Segment.RouterIsp] = SegmentStatus.Slow, [Segment.IspSite] = SegmentStatus.Unknown } };
             Assert.Equal(new[] { null, null, Copy.UnknownAfterSlow }, Model(gap).Segments.Select(s => s.Comment)); // "앞 구간이 느려서"는 느린 구간 뒤에
+            var silent = Reports.AppUsage().Data;
+            silent = silent with { DownloadMbps = 4, Path = silent.Path with { Gateway = new PingStats(50, 0, null) } };
+            Assert.Equal(new[] { null, Copy.UnknownAfterPcProblem, null }, Model(Reports.Of(silent)).Segments.Select(s => s.Comment)); // 공유기가 답하지 않는 것은 PC 문제 때문이 아니다
             Assert.Null(Model(Reports.Offline(true)).UnknownNote); // 앞이 끊긴 것으로 이미 설명된다
         }
     }
