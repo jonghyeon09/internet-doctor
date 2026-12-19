@@ -95,9 +95,11 @@ namespace InternetDoctor.Ui.Demo
             new State { Name = "40-off-undo-back", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.RolledBack), ProblemId.Dns) },
             new State { Name = "41-off-undo-skip", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { Skipped = new[] { (ProblemId.UpdateSharing, UndoCheck.ChangedElsewhere) } }) },
             new State { Name = "42-off-undo-lock", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), null) },
+            new State { Name = "43-dns-mixed", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.NoChange), (ProblemId.AutoTuning, Outcome.Improved)), ProblemId.Dns, ProblemId.AutoTuning) },
         };
 
-        public static int Run(string folder)
+        /// <param name="only">이 글자로 시작하는 상태만. 비어 있으면 모두.</param>
+        public static int Run(string folder, string only)
         {
             Directory.CreateDirectory(folder);
             var app = Desktop.CreateApplication();
@@ -107,14 +109,14 @@ namespace InternetDoctor.Ui.Demo
                 int code = 0;
                 try
                 {
-                    foreach (var s in States)
+                    foreach (var s in States.Where(s => s.Name.StartsWith(only, StringComparison.Ordinal)))
                     {
                         await SaveAsync(s, folder, "100", 520, 680, 1);
                         await SaveAsync(s, folder, "150", 520, 680, 1.5);
                         await SaveAsync(s, folder, "min", 460, 560, 1);
                     }
                     Desktop.SetPalette(app, Palette.HighContrast(Night));
-                    foreach (var s in States.Where(s => InContrast.Contains(s.Name.Substring(0, 2)))) await SaveAsync(s, folder, "hc", 520, 680, 1);
+                    foreach (var s in States.Where(s => s.Name.StartsWith(only, StringComparison.Ordinal) && InContrast.Contains(s.Name.Substring(0, 2)))) await SaveAsync(s, folder, "hc", 520, 680, 1);
                 }
                 catch (Exception e)
                 {

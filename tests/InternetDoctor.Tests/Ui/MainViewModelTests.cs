@@ -398,6 +398,22 @@ namespace InternetDoctor.Tests.Ui
             Assert.Contains("되돌리기", vm.After.Body);
         }
 
+        /// <summary>주소 서버가 답하지 않으면 다른 것이 좋아졌어도 웹 전체가 멈출 수 있다.</summary>
+        [Fact]
+        public void A_silent_address_server_makes_undo_primary_even_if_something_else_improved()
+        {
+            var run = Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", null), Runs.Item(ProblemId.AutoTuning, Outcome.Improved, "45 Mbps", "93 Mbps"));
+            var after = AfterModel.ForFix(run, Runs.State(Runs.Undo(ProblemId.Dns, ProblemId.AutoTuning)));
+            Assert.True(after.IsUndoAdvised);
+            Assert.Contains("답하지 않", after.Body);
+            Assert.Contains("좋아진 것까지", after.Body);
+
+            // 주소 서버를 지금 되돌릴 수 없으면 권하지 않는다
+            after = AfterModel.ForFix(run, Runs.State(Runs.Undo(ProblemId.Dns, ProblemId.AutoTuning), e => e.Id == ProblemId.AutoTuning));
+            Assert.False(after.IsUndoAdvised);
+            Assert.False(AfterModel.ForFix(run, Runs.State(Runs.Undo(ProblemId.Dns), _ => false)).IsUndoAdvised);
+        }
+
         [Fact]
         public async Task A_run_without_results_is_not_called_better()
         {

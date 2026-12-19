@@ -45,10 +45,11 @@ namespace InternetDoctor.Ui
             int changed = run.Results.Count(r => r.Outcome == Outcome.NoChange || r.Outcome == Outcome.ChangedUnmeasured);
             var worthUndoing = run.Results.Where(r => undo.Ready.Any(e => e.Id == r.Id)
                 && (r.Outcome == Outcome.NoChange || (r.Outcome == Outcome.Failed && MayBeChanged(r.Id, undo.File)))).ToList();
-            string? body = worthUndoing.Any(Copy.IsSilentServer) ? (improved > 0 ? Copy.UndoSilentServerMixed : Copy.UndoSilentServer)
+            bool isSilent = worthUndoing.Any(Copy.IsSilentServer); // 웹 전체가 멈출 수 있어 좋아진 것이 있어도 되돌리기가 먼저다
+            string? body = isSilent ? (improved > 0 ? Copy.UndoSilentServerMixed : Copy.UndoSilentServer)
                 : worthUndoing.Count > 0 ? (improved > 0 ? Copy.UndoAdvisedMixed : Copy.UndoAdvised)
                 : canUndo ? Copy.UndoPossible : null;
-            return new AfterModel(true, Copy.AfterFixTitle(improved, changed, run.Results.Count), body, worthUndoing.Count > 0 && improved == 0, items);
+            return new AfterModel(true, Copy.AfterFixTitle(improved, changed, run.Results.Count), body, isSilent || (worthUndoing.Count > 0 && improved == 0), items);
         }
 
         static string OfflineTitle(FixRun run) => run.WasOnline ? Copy.StillOfflineTitle : Copy.AlreadyOfflineTitle;
