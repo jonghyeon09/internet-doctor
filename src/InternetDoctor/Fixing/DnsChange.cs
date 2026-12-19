@@ -19,13 +19,15 @@ namespace InternetDoctor.Fixing
                 : $"interface {family} add dnsservers {name} address={address} index={(i + 1).ToString(CultureInfo.InvariantCulture)} validate=no").ToList();
         }
 
-        /// <summary>달라지는 종류만 바꾸고 다시 읽어 확인한다(IPv6가 꺼진 어댑터에서는 ipv6 명령이 실패한다).
-        /// 실패하면 손댄 종류를 처음 상태로 돌려놓기를 시도한 뒤 처음 오류를 그대로 던진다.</summary>
-        internal static void Run(int index, Func<DnsConfig, RestoreDns> targetFor, Func<DnsConfig> read, Action<string> netsh)
+        /// <summary>달라지는 종류만 바꾼다(IPv6가 꺼진 어댑터에서는 ipv6 명령이 실패한다). 실패하면 손댄 종류를 처음 상태로 돌려놓는다.</summary>
+        internal static void Run(int index, Func<DnsConfig, RestoreDns> targetFor, Func<DnsConfig> read, Action<string> netsh, StateCheck check)
         {
-            var before = read();
-            var target = targetFor(before);
-            var original = RestoreDns.Capture(target.AdapterId, before); // 되돌릴 수 없는 상태면 시작하지 않는다
+            var (before, target, original) = SettingChange.BeforeAnyChange(() =>
+            {
+                var now = read();
+                var wanted = targetFor(now);
+                return (now, wanted, RestoreDns.Capture(wanted.AdapterId, now)); // 되돌릴 수 없는 상태면 시작하지 않는다
+            });
 
             var undo = new List<IReadOnlyList<string>>();
             void Change(string family, string[]? to, string[]? from)
@@ -34,23 +36,22 @@ namespace InternetDoctor.Fixing
                 foreach (var args in Arguments(family, index, to)) netsh(args);
             }
 
-            try
-            {
-                if (!target.IsV4StateOf(before)) Change("ipv4", target.V4, original.V4);
-                if (!target.IsV6StateOf(before)) Change("ipv6", target.V6, original.V6);
-                if (!target.IsStateOf(read())) throw new InvalidOperationException("dns did not change as requested");
-            }
-            catch (Exception)
-            {
-                foreach (var family in undo) TryAll(family, netsh);
-                throw;
-            }
+            SettingChange.Run(
+                () =>
+                {
+                    if (!target.IsV4StateOf(before)) Change("ipv4", target.V4, original.V4);
+                    if (!target.IsV6StateOf(before)) Change("ipv6", target.V6, original.V6);
+                },
+                () => target.IsStateOf(read()),
+                () => { foreach (var family in undo) TryAll(family, netsh); },
+                () => original.IsStateOf(read()),
+                check);
         }
 
         static void TryAll(IEnumerable<string> commands, Action<string> netsh)
         {
             try { foreach (var args in commands) netsh(args); }
-            catch (Exception) { } // 처음 오류를 알리는 것이 먼저다
+            catch (Exception) { } // 다른 종류도 돌려놓아야 한다. 돌아갔는지는 다시 읽어 확인한다
         }
     }
 }

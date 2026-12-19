@@ -11,12 +11,12 @@ namespace InternetDoctor.Tests.Fixing
     {
         const string Id = FakeSettings.Adapter, Other = FakeSettings.OtherAdapter;
         static readonly DateTime At = new DateTime(2026, 12, 19, 10, 20, 30, 456, DateTimeKind.Local).AddTicks(7);
-        static readonly UndoEntry Proxy = new UndoEntry(ProblemId.Proxy, "proxy|1", "proxy|0", At);
-        static readonly UndoEntry Tuning = new UndoEntry(ProblemId.AutoTuning, "autotuning|disabled", "autotuning|normal", At);
-        static readonly UndoEntry Sharing = new UndoEntry(ProblemId.UpdateSharing, "sharing|3", "sharing|0", At);
+        static readonly UndoEntry Proxy = new UndoEntry(ProblemId.Proxy, "proxy|1", "proxy|0", At, true);
+        static readonly UndoEntry Tuning = new UndoEntry(ProblemId.AutoTuning, "autotuning|disabled", "autotuning|normal", At, true);
+        static readonly UndoEntry Sharing = new UndoEntry(ProblemId.UpdateSharing, "sharing|3", "sharing|0", At, true);
 
         static UndoEntry Dns(string id, string restore, string applied) =>
-            new UndoEntry(ProblemId.Dns, "dnsset|" + id + "|" + restore, "dnsset|" + id + "|" + applied, At);
+            new UndoEntry(ProblemId.Dns, "dnsset|" + id + "|" + restore, "dnsset|" + id + "|" + applied, At, true);
 
         readonly string _root = Path.Combine(Path.GetTempPath(), "idt-undo-" + Guid.NewGuid().ToString("N"));
         string Folder => Path.Combine(_root, "InternetDoctor");
@@ -37,7 +37,7 @@ namespace InternetDoctor.Tests.Fixing
         [Fact]
         public void Undo_survives_reload()
         {
-            var entries = new[] { Dns(Id, "dhcp|fe80::1%12", "1.1.1.1,1.0.0.1|dhcp"), Proxy, Tuning, Sharing };
+            var entries = new[] { Dns(Id, "dhcp|fe80::1%12", "1.1.1.1,1.0.0.1|dhcp"), Proxy with { Confirmed = false }, Tuning, Sharing };
             Store.Save(entries);
             var load = Store.Load();
             Assert.False(load.Damaged);
@@ -71,6 +71,10 @@ namespace InternetDoctor.Tests.Fixing
         [InlineData("\0\0\0\0\0\0\0\0")]
         [InlineData("null")]
         [InlineData("[null]")]
+        [InlineData("{}")]
+        [InlineData("{\"a\":[]}")]
+        [InlineData("\"x\"")]
+        [InlineData("[1]")]
         [InlineData("[{}]")]
         [InlineData("[{\"Id\":\"Proxy\",\"RestoreOp\":\"proxy|1\",")]
         public void Damaged_file_loads_as_Damaged_and_is_not_deleted(string text)
@@ -78,6 +82,7 @@ namespace InternetDoctor.Tests.Fixing
             WriteRaw(text);
             var load = Store.Load();
             Assert.True(load.Damaged);
+            Assert.False(load.Unreadable);
             Assert.Empty(load.Entries);
             Assert.Equal(text, File.ReadAllText(UndoFile));
         }
@@ -116,6 +121,33 @@ namespace InternetDoctor.Tests.Fixing
         }
 
         [Fact]
+        public void Entry_without_Confirmed_is_unconfirmed()
+        {
+            Store.Save(new[] { Proxy });
+            string text = File.ReadAllText(UndoFile);
+            Assert.Contains(",\"Confirmed\":true", text);
+            WriteRaw(text.Replace(",\"Confirmed\":true", ""));
+            Assert.Equal(new[] { Proxy with { Confirmed = false } }, Store.Load().Entries);
+            Assert.False(Store.Load().Damaged);
+        }
+
+        [Fact]
+        public void File_that_cannot_be_opened_is_never_overwritten()
+        {
+            Store.Save(new[] { Proxy });
+            using (new FileStream(UndoFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var load = Store.Load();
+                Assert.True(load.Unreadable);
+                Assert.False(load.Damaged);
+                Assert.Empty(load.Entries);
+                Assert.Throws<IOException>(() => Store.Save(new[] { Tuning }));
+            }
+            Assert.Equal(new[] { "undo.json" }, Directory.GetFiles(Folder).Select(Path.GetFileName));
+            Assert.Equal(new[] { Proxy }, Store.Load().Entries);
+        }
+
+        [Fact]
         public void Entries_that_could_not_be_loaded_again_are_refused_and_the_file_stays()
         {
             Store.Save(new[] { Proxy });
@@ -123,13 +155,27 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(new[] { Proxy }, Store.Load().Entries);
         }
 
+        static readonly UndoEntry ToGoogle = Dns(Id.ToLowerInvariant(), "1.1.1.1,1.0.0.1|dhcp", "8.8.8.8,8.8.4.4|dhcp") with { At = At.AddDays(1), Confirmed = false };
+
         [Fact]
-        public void Second_fix_keeps_first_original()
+        public void Second_fix_keeps_first_original() =>
+            Assert.Equal(new[] { ToGoogle with { RestoreOp = ToCloudflare.RestoreOp }, Proxy },
+                UndoStore.Merge(new[] { ToCloudflare, Proxy }, new[] { ToGoogle }));
+
+        [Fact]
+        public void Second_fix_after_the_user_changed_the_setting_keeps_the_users_value()
         {
-            var first = Dns(Id, "dhcp|dhcp", "1.1.1.1,1.0.0.1|dhcp");
-            var second = Dns(Id.ToLowerInvariant(), "1.1.1.1,1.0.0.1|dhcp", "8.8.8.8,8.8.4.4|dhcp") with { At = At.AddDays(1) };
-            var merged = UndoStore.Merge(new[] { first, Proxy }, new[] { second });
-            Assert.Equal(new[] { second with { RestoreOp = first.RestoreOp }, Proxy }, merged);
+            var fromUser = ToGoogle with { RestoreOp = "dnsset|" + Id + "|192.0.2.7|dhcp" };
+            Assert.Equal(new[] { fromUser }, UndoStore.Merge(new[] { ToCloudflare }, new[] { fromUser }));
+        }
+
+        [Fact]
+        public void Second_fix_after_an_unconfirmed_one_keeps_the_first_original()
+        {
+            // 첫 변경이 절반만 된 상태에서 다시 고쳤다
+            var fromHalf = ToGoogle with { RestoreOp = "dnsset|" + Id + "|1.1.1.1|dhcp" };
+            Assert.Equal(new[] { fromHalf with { RestoreOp = ToCloudflare.RestoreOp } },
+                UndoStore.Merge(new[] { ToCloudflare with { Confirmed = false } }, new[] { fromHalf }));
         }
 
         [Fact]
@@ -176,6 +222,28 @@ namespace InternetDoctor.Tests.Fixing
             // 원래 값과 바꾼 값이 같으면 되돌릴 것이 없다
             var same = Dns(Id, "1.1.1.1|dhcp", "1.1.1.1|dhcp");
             Assert.Equal(UndoCheck.ChangedElsewhere, UndoStore.Check(same, WithDns("1.1.1.1")));
+        }
+
+        [Fact]
+        public void Half_applied_dns_can_be_undone_only_when_unconfirmed()
+        {
+            // 첫 번째 서버만 들어가고 멈췄다
+            var half = WithDns("1.1.1.1");
+            Assert.Equal(UndoCheck.Ready, UndoStore.Check(ToCloudflare with { Confirmed = false }, half));
+            Assert.Equal(UndoCheck.ChangedElsewhere, UndoStore.Check(ToCloudflare, half));
+        }
+
+        [Fact]
+        public void Unconfirmed_entry_follows_the_other_rules()
+        {
+            var entry = ToCloudflare with { Confirmed = false };
+            var s = WithDns("1.1.1.1", "1.0.0.1");
+            Assert.Equal(UndoCheck.Ready, UndoStore.Check(entry, s));
+            s.Unreadable = true;
+            Assert.Equal(UndoCheck.ChangedElsewhere, UndoStore.Check(entry, s));
+            Assert.Equal(UndoCheck.ChangedElsewhere, UndoStore.Check(entry, new FakeSettings())); // 이미 원래 값
+            s.Dns.Clear();
+            Assert.Equal(UndoCheck.AdapterMissing, UndoStore.Check(entry, s));
         }
 
         [Fact]

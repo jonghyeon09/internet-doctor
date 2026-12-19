@@ -123,7 +123,7 @@ namespace InternetDoctor.Tests.Fixing
         {
             var op = new SetDnsCandidate(Id, "cloudflare");
             string[] v4 = { "192.0.2.1" }, v6 = { "2001:db8::1" };
-            string Text(DnsConfig before) => RestoreDns.Expected(op, before).Encode();
+            string Text(DnsConfig before) => RestoreDns.Expected(op, before, true).Encode();
             string both = new RestoreDns(Id, CloudflareV4, CloudflareV6).Encode(), v4Only = new RestoreDns(Id, CloudflareV4, null).Encode();
 
             Assert.Equal(v4Only, Text(Config(v4, None, false, false)));
@@ -138,9 +138,50 @@ namespace InternetDoctor.Tests.Fixing
         {
             var op = new SetDnsCandidate(Id, "kt");
             Assert.Equal("dnsset|" + Id + "|168.126.63.1,168.126.63.2|2001:db8::1",
-                RestoreDns.Expected(op, Config(None, new[] { "2001:db8::1" }, false, true)).Encode());
+                RestoreDns.Expected(op, Config(None, new[] { "2001:db8::1" }, false, true), true).Encode());
             Assert.Equal("dnsset|" + Id + "|168.126.63.1,168.126.63.2|dhcp",
-                RestoreDns.Expected(op, Config(None, new[] { "2001:db8::1" }, false, false)).Encode());
+                RestoreDns.Expected(op, Config(None, new[] { "2001:db8::1" }, false, false), true).Encode());
+        }
+
+        [Fact]
+        public void Expected_leaves_ipv6_alone_when_the_adapter_cannot_use_it()
+        {
+            var op = new SetDnsCandidate(Id, "cloudflare");
+            string[] v6 = { "2001:db8::1" };
+            Assert.Equal(new RestoreDns(Id, CloudflareV4, v6).Encode(), RestoreDns.Expected(op, Config(None, v6, false, true), false).Encode());
+            Assert.Equal(new RestoreDns(Id, CloudflareV4, null).Encode(), RestoreDns.Expected(op, Config(None, v6, false, false), false).Encode());
+
+            var s = new FakeSettings { Ipv6Enabled = false };
+            s.Dns[Id] = Config(CloudflareV4, v6, true, false);
+            Assert.True(op.IsCurrent(s));
+            s.Ipv6Enabled = true;
+            Assert.False(op.IsCurrent(s));
+        }
+
+        [Fact]
+        public void Current_describes_the_value_an_op_would_change()
+        {
+            var s = new FakeSettings { AutoTuning = "restricted", SharingMode = 3, ProxyEnabled = true };
+            s.Dns[Id] = Config(new[] { "192.0.2.1" }, None, true, false);
+            string now = "dnsset|" + Id + "|192.0.2.1|dhcp";
+            Assert.Equal(now, new SetDnsCandidate(Id, "google").Current(s).Encode());
+            Assert.Equal(now, new RestoreDns(Id, null, null).Current(s).Encode());
+            Assert.Equal("autotuning|restricted", new SetAutoTuning("normal").Current(s).Encode());
+            Assert.Equal("sharing|3", new SetUpdateSharing(0).Current(s).Encode());
+            Assert.Equal("proxy|1", new SetProxyEnabled(false).Current(s).Encode());
+            Assert.Empty(s.Applied);
+        }
+
+        [Fact]
+        public void Current_refuses_a_value_that_could_not_be_restored_later()
+        {
+            var s = new FakeSettings { AutoTuning = "experimental", SharingMode = 99 };
+            Assert.Throws<InvalidOperationException>(() => new SetAutoTuning("normal").Current(s));
+            Assert.Throws<InvalidOperationException>(() => new SetUpdateSharing(0).Current(s));
+            s.SharingMode = null;
+            Assert.Throws<InvalidOperationException>(() => new SetUpdateSharing(0).Current(s));
+            s.Unreadable = true;
+            Assert.Throws<InvalidOperationException>(() => new SetProxyEnabled(false).Current(s));
         }
 
         [Fact]

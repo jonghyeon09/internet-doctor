@@ -31,6 +31,9 @@ namespace InternetDoctor.Fixing
                 AdapterProbe.HasEncryptedDns(nic.Id));
         }
 
+        public bool IsIpv6Enabled(string id) =>
+            (Find(id) ?? throw new InvalidOperationException("adapter not found")).Supports(NetworkInterfaceComponent.IPv6);
+
         /// <summary>직접 정한 주소 목록(쉼표나 빈칸으로 나뉜다). 없으면 빈 배열, 읽을 수 없는 주소가 있으면 예외.</summary>
         internal static string[] ParseNameServers(string text, AddressFamily family) =>
             text.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)
@@ -60,45 +63,22 @@ namespace InternetDoctor.Fixing
         public void Apply(FixOp op)
         {
             // 명령에는 해석을 거친 값만 들어가게 한다
-            var safe = FixOp.TryParse(op.Encode()) ?? throw new ArgumentException("invalid operation", nameof(op));
+            var safe = SettingChange.BeforeAnyChange(() => FixOp.TryParse(op.Encode()) ?? throw new ArgumentException("invalid operation", nameof(op)));
             switch (safe)
             {
-                case SetDnsCandidate c: ApplyDns(c.AdapterId, before => RestoreDns.Expected(c, before)); break;
+                case SetDnsCandidate c: ApplyDns(c.AdapterId, before => RestoreDns.Expected(c, before, IsIpv6Enabled(c.AdapterId))); break;
                 case RestoreDns d: ApplyDns(d.AdapterId, _ => d); break;
-                default: ChangeOrPutBack(safe, Current(safe), Write, o => o.IsCurrent(this)); break;
+                default:
+                    var original = SettingChange.BeforeAnyChange(() => safe.Current(this));
+                    SettingChange.Run(() => Write(safe), () => safe.IsCurrent(this), () => Write(original), () => original.IsCurrent(this), StateCheck.Real());
+                    break;
             }
         }
 
-        void ApplyDns(string id, Func<DnsConfig, RestoreDns> targetFor) =>
-            DnsChange.Run(InterfaceIndex(id), targetFor, () => ReadDns(id), Netsh.Run);
-
-        /// <summary>op가 바꿀 값을 지금 값으로 만드는 작업.</summary>
-        FixOp Current(FixOp op)
+        void ApplyDns(string id, Func<DnsConfig, RestoreDns> targetFor)
         {
-            switch (op)
-            {
-                case SetAutoTuning _: return new SetAutoTuning(ReadAutoTuning());
-                case SetUpdateSharing _: return new SetUpdateSharing(ReadSharingMode() ?? throw new InvalidOperationException("sharing mode unreadable"));
-                case SetProxyEnabled _: return new SetProxyEnabled(ReadProxyEnabled());
-                default: throw new NotSupportedException();
-            }
-        }
-
-        /// <summary>바꾸고 확인한다. 실패하면 처음 값으로 돌려놓기를 시도한 뒤 처음 오류를 던진다. 되돌릴 수 없는 값이면 시작하지 않는다.</summary>
-        internal static void ChangeOrPutBack(FixOp op, FixOp before, Action<FixOp> write, Func<FixOp, bool> isCurrent)
-        {
-            if (FixOp.TryParse(before.Encode()) == null) throw new InvalidOperationException("current value cannot be restored later");
-            try
-            {
-                write(op);
-                if (!isCurrent(op)) throw new InvalidOperationException("value did not change as requested");
-            }
-            catch (Exception)
-            {
-                try { write(before); }
-                catch (Exception) { } // 처음 오류를 알리는 것이 먼저다
-                throw;
-            }
+            int index = SettingChange.BeforeAnyChange(() => InterfaceIndex(id));
+            DnsChange.Run(index, targetFor, () => ReadDns(id), Netsh.Run, StateCheck.Real());
         }
 
         static void Write(FixOp op)

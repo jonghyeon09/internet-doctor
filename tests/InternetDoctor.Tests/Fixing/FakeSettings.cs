@@ -17,6 +17,7 @@ namespace InternetDoctor.Tests.Fixing
         public string AutoTuning = "normal";
         public int? SharingMode = 1;
         public bool ProxyEnabled;
+        public bool Ipv6Enabled = true;
         public bool Unreadable;
         public readonly List<FixOp> Applied = new List<FixOp>();
 
@@ -24,6 +25,7 @@ namespace InternetDoctor.Tests.Fixing
 
         public bool AdapterExists(string id) => Dns.ContainsKey(id);
         public DnsConfig ReadDns(string id) => Read(() => Dns[id]);
+        public bool IsIpv6Enabled(string id) => Read(() => Ipv6Enabled);
         public string ReadAutoTuning() => Read(() => AutoTuning);
         public int? ReadSharingMode() => Read(() => SharingMode);
         public bool ReadProxyEnabled() => Read(() => ProxyEnabled);
@@ -34,7 +36,7 @@ namespace InternetDoctor.Tests.Fixing
             Applied.Add(op);
             switch (op)
             {
-                case SetDnsCandidate c: Store(RestoreDns.Expected(c, Dns[c.AdapterId])); break;
+                case SetDnsCandidate c: Store(RestoreDns.Expected(c, Dns[c.AdapterId], Ipv6Enabled)); break;
                 case RestoreDns d: Store(d); break;
                 case SetAutoTuning a: AutoTuning = a.Level; break;
                 case SetUpdateSharing u: SharingMode = u.Mode; break;

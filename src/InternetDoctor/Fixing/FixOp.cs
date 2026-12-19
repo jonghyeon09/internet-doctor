@@ -22,6 +22,15 @@ namespace InternetDoctor.Fixing
         /// <summary>지금 설정이 이 작업을 마친 상태와 같은지. 읽지 못하면 예외.</summary>
         public abstract bool IsCurrent(ISettings s);
 
+        /// <summary>이 작업이 바꿀 값을 지금 상태로 되돌리는 작업. 읽지 못하거나 나중에 되돌릴 수 없는 값이면 예외.</summary>
+        public FixOp Current(ISettings s)
+        {
+            var now = ReadCurrent(s);
+            return TryParse(now.Encode()) != null ? now : throw new InvalidOperationException("current value cannot be restored later");
+        }
+
+        protected abstract FixOp ReadCurrent(ISettings s);
+
         /// <summary>밖에서 온 글자를 믿지 않는 경계다. 정해진 모양이 아니면 null이고, 결과는 해석한 값으로만 만든다.</summary>
         public static FixOp? TryParse(string text)
         {
@@ -78,8 +87,10 @@ namespace InternetDoctor.Fixing
         public override bool IsCurrent(ISettings s)
         {
             var now = s.ReadDns(AdapterId);
-            return RestoreDns.Expected(this, now).IsStateOf(now);
+            return RestoreDns.Expected(this, now, s.IsIpv6Enabled(AdapterId)).IsStateOf(now);
         }
+
+        protected override FixOp ReadCurrent(ISettings s) => RestoreDns.Capture(AdapterId, s.ReadDns(AdapterId));
     }
 
     /// <summary>DNS를 정확히 이 상태로 만든다. null은 자동(DHCP)이다.</summary>
@@ -97,16 +108,17 @@ namespace InternetDoctor.Fixing
         static string[] Restorable(IReadOnlyList<string> servers, AddressFamily family) =>
             ParseServers(servers, family) ?? throw new InvalidOperationException("dns state cannot be restored later");
 
-        /// <summary>before인 어댑터에 op를 적용한 뒤의 정확한 상태.</summary>
-        public static RestoreDns Expected(SetDnsCandidate op, DnsConfig before)
+        /// <summary>before인 어댑터에 op를 적용한 뒤의 정확한 상태. IPv6가 꺼진 어댑터의 IPv6 DNS는 그대로 둔다.</summary>
+        public static RestoreDns Expected(SetDnsCandidate op, DnsConfig before, bool ipv6Enabled)
         {
             var candidate = DnsCandidates.All.First(c => c.Key == op.Key);
-            return before.V6.Count > 0 && candidate.V6.Length > 0
+            return ipv6Enabled && before.V6.Count > 0 && candidate.V6.Length > 0
                 ? new RestoreDns(op.AdapterId, candidate.V4, candidate.V6)
                 : new RestoreDns(op.AdapterId, candidate.V4, Capture(op.AdapterId, before).V6);
         }
 
         public override bool IsCurrent(ISettings s) => IsStateOf(s.ReadDns(AdapterId));
+        protected override FixOp ReadCurrent(ISettings s) => Capture(AdapterId, s.ReadDns(AdapterId));
 
         public bool IsStateOf(DnsConfig current) => IsV4StateOf(current) && IsV6StateOf(current);
         public bool IsV4StateOf(DnsConfig current) => Same(V4, current.V4, current.V4Manual);
@@ -123,6 +135,7 @@ namespace InternetDoctor.Fixing
 
         public override string Encode() => $"autotuning|{Level}";
         public override bool IsCurrent(ISettings s) => s.ReadAutoTuning() == Level;
+        protected override FixOp ReadCurrent(ISettings s) => new SetAutoTuning(s.ReadAutoTuning());
     }
 
     /// <summary>0은 공유 안 함.</summary>
@@ -132,6 +145,8 @@ namespace InternetDoctor.Fixing
 
         public override string Encode() => FormattableString.Invariant($"sharing|{Mode}");
         public override bool IsCurrent(ISettings s) => s.ReadSharingMode() == Mode;
+        protected override FixOp ReadCurrent(ISettings s) =>
+            new SetUpdateSharing(s.ReadSharingMode() ?? throw new InvalidOperationException("sharing mode unreadable"));
     }
 
     /// <summary>현재 사용자의 설정이라 관리자 권한으로 실행하면 안 된다. 프록시 주소는 건드리지 않는다.</summary>
@@ -140,5 +155,6 @@ namespace InternetDoctor.Fixing
         public override bool NeedsAdmin => false;
         public override string Encode() => Enabled ? "proxy|1" : "proxy|0";
         public override bool IsCurrent(ISettings s) => s.ReadProxyEnabled() == Enabled;
+        protected override FixOp ReadCurrent(ISettings s) => new SetProxyEnabled(s.ReadProxyEnabled());
     }
 }

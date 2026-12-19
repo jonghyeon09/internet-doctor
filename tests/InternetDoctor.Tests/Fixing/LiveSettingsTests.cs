@@ -31,12 +31,16 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal((probe.V4Manual, probe.V6Manual, probe.Encrypted), (dns.V4Manual, dns.V6Manual, dns.Encrypted));
             Assert.True(dns.V4.SequenceEqual(probe.V4) && dns.V6.SequenceEqual(probe.V6), "dns servers differ from the probe");
 
+            var nic = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().First(n => n.Id == id);
+            bool hasV6Properties = Record.Exception(() => nic.GetIPProperties().GetIPv6Properties()) == null;
+            Assert.Equal(hasV6Properties, s.IsIpv6Enabled(id));
+
             var now = RestoreDns.Capture(id, dns);
             Assert.True(FixOp.TryParse(now.Encode()) is RestoreDns, "captured dns does not parse");
             Assert.True(now.IsCurrent(s), "captured dns is not the current state");
-            Assert.NotNull(FixOp.TryParse(new SetAutoTuning(s.ReadAutoTuning()).Encode()));
-            Assert.NotNull(s.ReadSharingMode());
-            _out.WriteLine($"dns v4 {dns.V4.Count} v6 {dns.V6.Count} manual {dns.V4Manual}/{dns.V6Manual} tuning {s.ReadAutoTuning()} sharing {s.ReadSharingMode()} proxy {s.ReadProxyEnabled()}");
+            foreach (var op in new FixOp[] { new SetDnsCandidate(id, "google"), new SetAutoTuning("normal"), new SetUpdateSharing(0), new SetProxyEnabled(false) })
+                Assert.True(op.Current(s).IsCurrent(s), op.GetType().Name + " has no usable undo value");
+            _out.WriteLine($"dns v4 {dns.V4.Count} v6 {dns.V6.Count} manual {dns.V4Manual}/{dns.V6Manual} tuning {s.ReadAutoTuning()} sharing {s.ReadSharingMode()} proxy {s.ReadProxyEnabled()} ipv6 {s.IsIpv6Enabled(id)}");
         }
 
         /// <summary>메서드 정의만 읽고 실행하지 않는다.</summary>

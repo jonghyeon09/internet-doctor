@@ -23,7 +23,7 @@ namespace InternetDoctor.Tests.Fixing
         const string BackV4Second = "interface ipv4 add dnsservers name=12 address=192.0.2.2 index=2 validate=no";
         const string BackV6 = "interface ipv6 set dnsservers name=12 source=dhcp";
 
-        static RestoreDns Cloudflare(DnsConfig before) => RestoreDns.Expected(new SetDnsCandidate(Id, "cloudflare"), before);
+        static RestoreDns Cloudflare(DnsConfig before) => RestoreDns.Expected(new SetDnsCandidate(Id, "cloudflare"), before, true);
 
         static DnsConfig StateOf(RestoreDns d) => new DnsConfig(d.V4 ?? None, d.V6 ?? None, d.V4 != null, d.V6 != null, false);
 
@@ -40,16 +40,19 @@ namespace InternetDoctor.Tests.Fixing
         }
 
         /// <summary>처음 읽으면 before, 그 뒤로는 after다. failAt번째 명령(1부터)은 실패한다.</summary>
-        static (List<string> Commands, Exception? Error) Run(DnsConfig before, DnsConfig after, params int[] failAt)
+        static (List<string> Commands, SettingChangeException? Error) Run(DnsConfig before, DnsConfig after, params int[] failAt) =>
+            Run(read => read == 1 ? before : after, failAt);
+
+        static (List<string> Commands, SettingChangeException? Error) Run(Func<int, DnsConfig> state, params int[] failAt)
         {
             var ran = new List<string>();
             int reads = 0;
-            var error = Record.Exception(() => DnsChange.Run(12, Cloudflare, () => reads++ == 0 ? before : after, args =>
+            var error = Record.Exception(() => DnsChange.Run(12, Cloudflare, () => state(++reads), args =>
             {
                 ran.Add(args);
                 if (failAt.Contains(ran.Count)) throw new InvalidOperationException("step " + ran.Count);
-            }));
-            return (ran, error);
+            }, StateCheckTests.Fake()));
+            return (ran, error == null ? null : Assert.IsType<SettingChangeException>(error));
         }
 
         [Fact]
@@ -76,23 +79,44 @@ namespace InternetDoctor.Tests.Fixing
         {
             var (ran, error) = Run(Both, Both, failAt);
             Assert.Equal(expected, ran);
-            Assert.Equal("step " + failAt, error!.Message);
+            Assert.Equal("step " + failAt, error!.InnerException!.Message);
+            Assert.True(error.Restored);
         }
 
         [Fact]
         public void Failed_restore_still_tries_the_other_family_and_reports_the_first_error()
         {
-            var (ran, error) = Run(Both, Both, 3, 4);
+            // IPv4는 돌려놓지 못해 우리가 바꾼 값으로 남는다
+            var (ran, error) = Run(Both, Both with { V4 = new[] { "1.1.1.1", "1.0.0.1" } }, 3, 4);
             Assert.Equal(new[] { SetV4, AddV4, SetV6, BackV4, BackV6 }, ran);
-            Assert.Equal("step 3", error!.Message);
+            Assert.Equal("step 3", error!.InnerException!.Message);
+            Assert.False(error.Restored);
         }
 
         [Fact]
         public void A_value_that_did_not_take_is_an_error_and_is_put_back()
         {
             var (ran, error) = Run(V4Only, V4Only);
-            Assert.IsType<InvalidOperationException>(error);
+            Assert.IsType<InvalidOperationException>(error!.InnerException);
+            Assert.True(error.Restored);
             Assert.Equal(new[] { SetV4, AddV4, "interface ipv4 set dnsservers name=12 source=dhcp" }, ran);
+        }
+
+        [Fact]
+        public void A_value_that_shows_up_on_a_later_read_is_a_success()
+        {
+            var after = StateOf(Cloudflare(V4Only));
+            var (ran, error) = Run(read => read < 4 ? V4Only : after);
+            Assert.Null(error);
+            Assert.Equal(new[] { SetV4, AddV4 }, ran);
+        }
+
+        [Fact]
+        public void State_that_cannot_be_read_again_is_not_confirmed_as_restored()
+        {
+            var (_, error) = Run(read => read == 1 ? V4Only : throw new TimeoutException("read"));
+            Assert.False(error!.Restored);
+            Assert.Equal("read", error.InnerException!.Message);
         }
 
         [Fact]
@@ -100,10 +124,12 @@ namespace InternetDoctor.Tests.Fixing
         {
             var tooMany = V4Only with { V4 = Enumerable.Range(1, 5).Select(i => "192.0.2." + i).ToArray(), V4Manual = true };
             var (ran, error) = Run(tooMany, tooMany);
-            Assert.IsType<InvalidOperationException>(error);
+            Assert.True(error!.Restored);
             Assert.Empty(ran);
 
-            Assert.Throws<TimeoutException>(() => DnsChange.Run(12, Cloudflare, () => throw new TimeoutException(), ran.Add));
+            (ran, error) = Run(_ => throw new TimeoutException());
+            Assert.True(error!.Restored);
+            Assert.IsType<TimeoutException>(error.InnerException);
             Assert.Empty(ran);
         }
     }

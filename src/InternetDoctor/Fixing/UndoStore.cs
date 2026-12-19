@@ -5,21 +5,26 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Threading;
+using System.Xml;
 using InternetDoctor.Model;
 
 namespace InternetDoctor.Fixing
 {
-    /// <summary>RestoreOp은 바꾸기 전, AppliedOp은 바꾼 뒤의 정확한 상태를 만드는 작업이다(DNS는 둘 다 RestoreDns).</summary>
-    internal sealed record UndoEntry(ProblemId Id, string RestoreOp, string AppliedOp, DateTime At);
+    /// <summary>RestoreOp은 바꾸기 전, AppliedOp은 바꾼 뒤의 정확한 상태를 만드는 작업이다(DNS는 둘 다 RestoreDns).
+    /// Confirmed는 적용이 끝난 것을 확인했는지다. 바꾸기 전에 false로 저장하고 성공하면 true로 다시 저장한다.</summary>
+    internal sealed record UndoEntry(ProblemId Id, string RestoreOp, string AppliedOp, DateTime At, bool Confirmed);
 
-    /// <summary>Damaged면 읽지 못한 것이 있다. Entries에는 읽을 수 있었던 항목만 있다.</summary>
-    internal sealed record UndoLoad(IReadOnlyList<UndoEntry> Entries, bool Damaged);
+    /// <summary>Damaged면 내용이 잘못된 것이 있고 Entries에는 읽을 수 있었던 항목만 있다.
+    /// Unreadable이면 파일을 열지 못해 내용을 모르는 것이고, 그동안은 저장할 수 없다.</summary>
+    internal sealed record UndoLoad(IReadOnlyList<UndoEntry> Entries, bool Damaged, bool Unreadable = false);
 
     internal enum UndoCheck { Ready, ChangedElsewhere, AdapterMissing }
 
     /// <summary>되돌리기 정보를 undo.json에 둔다.</summary>
     internal sealed class UndoStore
     {
+        const int OpenAttempts = 4, OpenRetryMs = 100;
         static readonly UndoEntry[] None = new UndoEntry[0];
         readonly string _folder;
 
@@ -31,23 +36,50 @@ namespace InternetDoctor.Fixing
         /// <summary>파일을 바꾸거나 지우지 않는다. 파일이 없으면 비어 있는 것이고 손상이 아니다.</summary>
         public UndoLoad Load()
         {
-            List<Row?>? rows;
-            try
-            {
-                using (var file = File.OpenRead(UndoFile)) rows = Serializer().ReadObject(file) as List<Row?>;
-            }
-            catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException) { return new UndoLoad(None, false); }
-            catch (Exception) { return new UndoLoad(None, true); }
+            byte[]? content;
+            try { content = ReadFile(); }
+            catch (Exception) { return new UndoLoad(None, false, Unreadable: true); }
+            if (content == null) return new UndoLoad(None, false);
 
+            var rows = Parse(content);
             if (rows == null) return new UndoLoad(None, true);
             var entries = rows.Select(ToEntry).ToList();
             return new UndoLoad(entries.Where(e => e != null).Select(e => e!).ToList(), entries.Contains(null));
         }
 
-        /// <summary>파일 전체를 entries로 바꾼다. 지금 파일이 손상되었으면 지우지 않고 옆으로 옮겨 둔다.</summary>
+        /// <summary>없으면 null. 백신 등이 잠깐 잡고 있을 수 있어 몇 번 다시 연다.</summary>
+        byte[]? ReadFile()
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { return File.ReadAllBytes(UndoFile); }
+                catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException) { return null; }
+                catch (Exception e) when (attempt < OpenAttempts && (e is IOException || e is UnauthorizedAccessException)) { Thread.Sleep(OpenRetryMs); }
+            }
+        }
+
+        /// <summary>목록이 아니거나 끝까지 읽히지 않으면 null.</summary>
+        static List<Row?>? Parse(byte[] content)
+        {
+            try
+            {
+                using (var reader = JsonReaderWriterFactory.CreateJsonReader(content, XmlDictionaryReaderQuotas.Max))
+                {
+                    reader.MoveToContent();
+                    return reader.GetAttribute("type") == "array" ? Serializer().ReadObject(reader) as List<Row?> : null;
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>파일 전체를 entries로 바꾼다. 지금 파일이 손상되었으면 지우지 않고 옆에 남긴다.
+        /// 열지 못하는 동안에는 멀쩡한 항목을 덮어쓸 수 있으므로 저장하지 않고 예외를 던진다.</summary>
         public void Save(IReadOnlyList<UndoEntry> entries)
         {
             if (!entries.All(IsValid)) throw new ArgumentException("undo entry cannot be loaded again", nameof(entries));
+            var existing = Load();
+            if (existing.Unreadable) throw new IOException("undo file cannot be read now");
+
             Directory.CreateDirectory(_folder);
             string temp = PathOf("undo.json.tmp");
             using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -55,8 +87,7 @@ namespace InternetDoctor.Fixing
                 Serializer().WriteObject(file, entries.Select(ToRow).ToList());
                 file.Flush(true); // 바꿔 넣기 전에 디스크까지 쓴다
             }
-            if (Load().Damaged) File.Move(UndoFile, FreeDamagedPath());
-            if (File.Exists(UndoFile)) File.Replace(temp, UndoFile, null);
+            if (File.Exists(UndoFile)) File.Replace(temp, UndoFile, existing.Damaged ? FreeDamagedPath() : null);
             else File.Move(temp, UndoFile);
         }
 
@@ -67,7 +98,8 @@ namespace InternetDoctor.Fixing
             return path;
         }
 
-        /// <summary>같은 문제(DNS는 같은 어댑터)를 다시 고치면 처음 원래 값은 두고 나머지만 새것으로 바꾼다.</summary>
+        /// <summary>같은 문제(DNS는 같은 어댑터)를 다시 고치면 새것으로 바꾸되, 우리가 바꾼 값에서 이어진 변경이면 처음 원래 값을 둔다.
+        /// 확인되지 않은 변경 뒤의 값도 우리가 바꾸다 만 것으로 본다. 그 밖에는 그사이 사용자가 바꾼 값이 새 원래 값이다.</summary>
         public static IReadOnlyList<UndoEntry> Merge(IReadOnlyList<UndoEntry> existing, IReadOnlyList<UndoEntry> added)
         {
             var merged = existing.ToList();
@@ -75,14 +107,18 @@ namespace InternetDoctor.Fixing
             {
                 int same = merged.FindIndex(e => Target(e).Equals(Target(entry)));
                 if (same < 0) merged.Add(entry);
-                else merged[same] = entry with { RestoreOp = merged[same].RestoreOp };
+                else merged[same] = Continues(merged[same], entry) ? entry with { RestoreOp = merged[same].RestoreOp } : entry;
             }
             return merged;
         }
 
+        static bool Continues(UndoEntry old, UndoEntry added) =>
+            !old.Confirmed || (FixOp.TryParse(old.AppliedOp)?.Encode() is string applied && applied == FixOp.TryParse(added.RestoreOp)?.Encode());
+
         static (ProblemId, string?) Target(UndoEntry e) => (e.Id, (FixOp.TryParse(e.RestoreOp) as RestoreDns)?.AdapterId);
 
-        /// <summary>지금 값이 우리가 바꾼 그대로일 때만 Ready다. 이미 원래 값이거나 읽지 못해도 ChangedElsewhere다.</summary>
+        /// <summary>지금 값이 우리가 바꾼 그대로면 Ready다. 확인되지 않은 변경은 절반만 되었을 수 있으므로 원래 값이 아니기만 하면 Ready다.
+        /// 이미 원래 값이거나 읽지 못하면 ChangedElsewhere다.</summary>
         public static UndoCheck Check(UndoEntry e, ISettings s)
         {
             var restore = FixOp.TryParse(e.RestoreOp);
@@ -91,7 +127,8 @@ namespace InternetDoctor.Fixing
             try
             {
                 if (restore is RestoreDns dns && !s.AdapterExists(dns.AdapterId)) return UndoCheck.AdapterMissing;
-                return !restore.IsCurrent(s) && applied.IsCurrent(s) ? UndoCheck.Ready : UndoCheck.ChangedElsewhere;
+                if (restore.IsCurrent(s)) return UndoCheck.ChangedElsewhere;
+                return applied.IsCurrent(s) || !e.Confirmed ? UndoCheck.Ready : UndoCheck.ChangedElsewhere;
             }
             catch (Exception) { return UndoCheck.ChangedElsewhere; }
         }
@@ -114,14 +151,14 @@ namespace InternetDoctor.Fixing
         static DataContractJsonSerializer Serializer() => new DataContractJsonSerializer(typeof(List<Row>));
 
         static Row ToRow(UndoEntry e) =>
-            new Row { Id = e.Id.ToString(), RestoreOp = e.RestoreOp, AppliedOp = e.AppliedOp, At = e.At.ToString("o", CultureInfo.InvariantCulture) };
+            new Row { Id = e.Id.ToString(), RestoreOp = e.RestoreOp, AppliedOp = e.AppliedOp, At = e.At.ToString("o", CultureInfo.InvariantCulture), Confirmed = e.Confirmed };
 
         static UndoEntry? ToEntry(Row? row)
         {
             if (row?.RestoreOp == null || row.AppliedOp == null) return null;
             if (!Enum.TryParse(row.Id, out ProblemId id) || id.ToString() != row.Id) return null;
             if (!DateTime.TryParseExact(row.At, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)) return null;
-            var entry = new UndoEntry(id, row.RestoreOp, row.AppliedOp, at);
+            var entry = new UndoEntry(id, row.RestoreOp, row.AppliedOp, at, row.Confirmed);
             return IsValid(entry) ? entry : null;
         }
 
@@ -133,6 +170,7 @@ namespace InternetDoctor.Fixing
             [DataMember(Order = 1)] public string? RestoreOp { get; set; }
             [DataMember(Order = 2)] public string? AppliedOp { get; set; }
             [DataMember(Order = 3)] public string? At { get; set; }
+            [DataMember(Order = 4)] public bool Confirmed { get; set; }
         }
     }
 }

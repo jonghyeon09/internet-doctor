@@ -9,10 +9,12 @@ namespace InternetDoctor.Fixing
         bool AdapterExists(string id);
         /// <summary>직접 정한 주소는 설정에 적힌 그대로, 자동이면 지금 쓰는 주소.</summary>
         DnsConfig ReadDns(string id);
+        /// <summary>어댑터에서 IPv6를 쓸 수 있는지. 꺼져 있으면 IPv6 DNS는 바꿀 수 없다.</summary>
+        bool IsIpv6Enabled(string id);
         string ReadAutoTuning();
         int? ReadSharingMode();
         bool ReadProxyEnabled();
-        /// <summary>바꾸고 다시 읽어 확인한다. 실패하면 처음 값으로 돌려놓기를 시도한 뒤 예외를 던진다.</summary>
+        /// <summary>바꾸고 다시 읽어 확인한다. 실패하면 처음 값으로 돌려놓기를 시도한 뒤 SettingChangeException을 던진다.</summary>
         void Apply(FixOp op);
         Task<bool> IsOnlineAsync();
     }

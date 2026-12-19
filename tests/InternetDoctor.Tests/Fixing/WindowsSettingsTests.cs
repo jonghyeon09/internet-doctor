@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
@@ -56,42 +55,6 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(new[] { "fe80::1%12" }, WindowsSettings.ParseNameServers("FE80::1%12", AddressFamily.InterNetworkV6));
             Assert.Throws<InvalidOperationException>(() => V4("192.0.2.1,x"));
             Assert.Throws<InvalidOperationException>(() => V4("2001:db8::1"));
-        }
-
-        static (List<string> Written, Exception? Error) Change(FixOp before, bool sticks, int failAt = 0)
-        {
-            var written = new List<string>();
-            var error = Record.Exception(() => WindowsSettings.ChangeOrPutBack(new SetAutoTuning("normal"), before, op =>
-            {
-                written.Add(op.Encode());
-                if (written.Count == failAt) throw new TimeoutException();
-            }, _ => sticks));
-            return (written, error);
-        }
-
-        [Fact]
-        public void Single_value_change_is_checked_and_put_back_on_failure()
-        {
-            var before = new SetAutoTuning("disabled");
-            var ok = Change(before, true);
-            Assert.Null(ok.Error);
-            Assert.Equal(new[] { "autotuning|normal" }, ok.Written);
-
-            var notKept = Change(before, false);
-            Assert.IsType<InvalidOperationException>(notKept.Error);
-            Assert.Equal(new[] { "autotuning|normal", "autotuning|disabled" }, notKept.Written);
-
-            var failed = Change(before, true, failAt: 1);
-            Assert.IsType<TimeoutException>(failed.Error);
-            Assert.Equal(new[] { "autotuning|normal", "autotuning|disabled" }, failed.Written);
-        }
-
-        [Fact]
-        public void Nothing_is_written_when_the_current_value_could_not_be_put_back()
-        {
-            var (written, error) = Change(new SetUpdateSharing(99), true);
-            Assert.IsType<InvalidOperationException>(error);
-            Assert.Empty(written);
         }
     }
 }
