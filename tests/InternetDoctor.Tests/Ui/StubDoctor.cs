@@ -8,6 +8,7 @@ using InternetDoctor.Judging;
 using InternetDoctor.Model;
 using InternetDoctor.Scanning;
 using InternetDoctor.Ui;
+using Xunit;
 
 namespace InternetDoctor.Tests.Ui
 {
@@ -16,15 +17,18 @@ namespace InternetDoctor.Tests.Ui
     {
         public readonly List<string> Calls = new List<string>();
         public Func<UndoLoad> Undoable = () => new UndoLoad(new UndoEntry[0], false);
+        /// <summary>지금 바로 되돌릴 수 있는 항목.</summary>
+        public Func<UndoEntry, bool> IsReady = _ => true;
+        public IProgress<ProblemId>? Remeasuring;
         public Func<Func<Task<bool>>, IProgress<ScanStage>, CancellationToken, Task<Report>> OnScan = (_, __, ___) => Task.FromResult(Reports.Fixable());
         public Func<IReadOnlyList<ProblemId>, CancellationToken, Task<FixRun>> OnFix = (_, __) => Task.FromResult(Runs.Of());
         public Func<CancellationToken, Task<FixRun>> OnUndo = _ => Task.FromResult(Runs.Of());
         public Func<CancellationToken, Task<ElevatedReply>> OnFindApp = _ => throw new InvalidOperationException("not set");
 
         public int Count(string call) => Calls.Count(c => c == call);
-        public UndoLoad LoadUndo() { Calls.Add("load"); return Undoable(); }
+        public UndoState LoadUndo() { Calls.Add("load"); return Runs.State(Undoable(), IsReady); }
         public Task<Report> ScanAsync(Func<Task<bool>> confirm, IProgress<ScanStage> progress, CancellationToken ct) { Calls.Add("scan"); return OnScan(confirm, progress, ct); }
-        public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, CancellationToken ct) { Calls.Add("fix"); return OnFix(chosen, ct); }
+        public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId> remeasuring, CancellationToken ct) { Calls.Add("fix"); Remeasuring = remeasuring; return OnFix(chosen, ct); }
         public Task<FixRun> UndoAsync(CancellationToken ct) { Calls.Add("undo"); return OnUndo(ct); }
         public Task<ElevatedReply> FindAppAsync(CancellationToken ct) { Calls.Add("app"); return OnFindApp(ct); }
         public Task DrainAsync() { Calls.Add("drain"); return Task.CompletedTask; }
@@ -32,6 +36,16 @@ namespace InternetDoctor.Tests.Ui
 
     internal static class Runs
     {
+        public static readonly UndoLoad Unreadable = new UndoLoad(new UndoEntry[0], false, true);
+        public static UndoState State(UndoLoad file, Func<UndoEntry, bool>? isReady = null) => new UndoState(file, file.Entries.Where(isReady ?? (_ => true)).ToList());
+        public static FixRun Offline(FixRun run, bool wasOnline = true) => run with { StillOffline = true, WasOnline = wasOnline };
+        public static FixRun Skipping(FixRun run, ProblemId id, UndoCheck check = UndoCheck.ChangedElsewhere) => run with { Skipped = new[] { (id, check) } };
+        /// <summary>창이 없는 시험에서 시작이 끝날 때까지 기다린다.</summary>
+        public static MainViewModel Started(MainViewModel model)
+        {
+            Assert.True(Task.Run(() => model.StartAsync()).Wait(10000));
+            return model;
+        }
         public static FixRun Of(params FixResult[] results) => new FixRun(false, false, false, results, new (ProblemId, UndoCheck)[0]);
         public static FixResult Item(ProblemId id, Outcome outcome, string? before = null, string? after = null) => new FixResult(id, outcome, before, after);
         public static UndoLoad Undo(params ProblemId[] ids) => new UndoLoad(ids.Select(id => Entry(id, true)).ToList(), false);

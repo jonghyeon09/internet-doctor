@@ -8,13 +8,20 @@ using InternetDoctor.Scanning;
 
 namespace InternetDoctor.Ui
 {
+    /// <summary>되돌리기 파일과, 그중 지금 바로 되돌릴 수 있는 항목. 나머지는 파일에 그대로 둔다.</summary>
+    internal sealed record UndoState(UndoLoad File, IReadOnlyList<UndoEntry> Ready)
+    {
+        public static readonly UndoState Nothing = new UndoState(new UndoLoad(new UndoEntry[0], false), new UndoEntry[0]);
+    }
+
     /// <summary>화면이 쓰는 기능 전부. 화면은 이것 말고 설정이나 측정을 직접 건드리지 않는다.</summary>
     internal interface IDoctor
     {
-        /// <summary>파일이 잠겨 있으면 잠깐 기다릴 수 있다.</summary>
-        UndoLoad LoadUndo();
+        /// <summary>파일이 잠겨 있으면 잠깐 기다리고 지금 설정도 읽으므로 화면 스레드에서 부르지 않는다.</summary>
+        UndoState LoadUndo();
         Task<Report> ScanAsync(Func<Task<bool>> confirmMeteredDownload, IProgress<ScanStage> progress, CancellationToken ct);
-        Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, CancellationToken ct);
+        /// <param name="remeasuring">설정을 다 바꾸고 다시 재기 시작한 문제를 알린다.</param>
+        Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId> remeasuring, CancellationToken ct);
         Task<FixRun> UndoAsync(CancellationToken ct);
         /// <summary>권한 창을 띄워 어떤 앱이 인터넷을 쓰는지 잰다. 설정은 바꾸지 않는다.</summary>
         Task<ElevatedReply> FindAppAsync(CancellationToken ct);

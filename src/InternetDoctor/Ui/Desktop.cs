@@ -17,42 +17,36 @@ namespace InternetDoctor.Ui
         const string InstanceName = @"Local\InternetDoctor-window";
         const int Failed = 1;
 
-        /// <param name="prepare">창을 보이기 전에 부른다(개발용 실행).</param>
-        public static int Run(Action<Window>? prepare = null)
+        public static int Run()
         {
-            SingleInstance? instance;
-            try { instance = SingleInstance.TryStart(InstanceName); }
-            catch (Exception)
+            try
             {
-                // 다른 권한으로 열린 창이라 부르지 못한다
-                MessageBox.Show(Copy.AlreadyOpen, Copy.AppTitle);
-                return 0;
-            }
-            if (instance == null) return 0;
-
-            using (instance)
-            {
-                try
+                var instance = SingleInstance.TryStart(InstanceName, out bool isUnreachable);
+                if (instance == null)
+                {
+                    if (isUnreachable) MessageBox.Show(Copy.AlreadyOpen, Copy.AppTitle);
+                    return 0;
+                }
+                using (instance)
                 {
                     var app = CreateApplication();
                     var owner = IntPtr.Zero;
                     var doctor = new Doctor(new WindowsProbes(), new WindowsSettings(), new ElevatedClient(() => owner), new UndoStore(UndoFolder), WebCheck.WorksAsync);
                     var model = new MainViewModel(doctor, PlainReport, CopyText, OpenLink);
-                    model.Start();
                     // 닫기로 한 뒤에는 설정을 바꿀 수 없으므로 새로 실행해도 된다
                     var window = new MainWindow(model, instance.Dispose);
                     owner = new WindowInteropHelper(window).EnsureHandle();
                     ShowErrors(app, model);
                     app.SessionEnding += (_, e) => e.Cancel = !model.CanClose;
                     instance.Listen(() => window.Dispatcher.BeginInvoke(new Action(window.BringToFront)));
-                    prepare?.Invoke(window);
+                    app.Startup += async (_, __) => await model.StartAsync();
                     return app.Run(window);
                 }
-                catch (Exception)
-                {
-                    MessageBox.Show(Copy.CannotStart, Copy.AppTitle);
-                    return Failed;
-                }
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(Copy.CannotStart, Copy.AppTitle);
+                return Failed;
             }
         }
 

@@ -23,9 +23,7 @@ namespace InternetDoctor.Tests.Ui
     {
         static MainViewModel Model(IDoctor doctor)
         {
-            var vm = new MainViewModel(doctor, _ => "", _ => { }, _ => { });
-            vm.Start();
-            return vm;
+            return Runs.Started(new MainViewModel(doctor, _ => "", _ => { }, _ => { }));
         }
 
         static async Task Close(MainWindow window)
@@ -163,6 +161,49 @@ namespace InternetDoctor.Tests.Ui
             vm.Cancel.Execute();
             hold.SetResult(Reports.Healthy());
             await vm.Running;
+            await Close(window);
+        });
+
+        [Fact]
+        public Task Page_keys_scroll_wherever_the_focus_is() => WpfThread.Run(async () =>
+        {
+            var vm = Model(new StubDoctor());
+            var window = WpfThread.Show(vm);
+            (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+            WpfThread.TakeKeys(window);
+            vm.Scan.Execute();
+            await vm.Running;
+            vm.ShowDetails.Execute();
+            await WpfThread.Settle();
+            var body = WpfThread.Visible<ScrollViewer>(window).Single();
+            Assert.True(body.ScrollableHeight > body.ViewportHeight);
+            TabTo(window, Copy.CopyButton);
+            async Task<double> After(Key key)
+            {
+                WpfThread.Press(window, key);
+                await WpfThread.Settle();
+                Assert.Equal(Copy.CopyButton, NameOf((UIElement)Keyboard.FocusedElement)); // 초점은 그대로
+                return body.VerticalOffset;
+            }
+            double first = await After(Key.PageDown);
+            Assert.True(first > 0, "PageDown");
+            Assert.Equal(body.ScrollableHeight, await After(Key.End), 1);
+            Assert.True(await After(Key.PageUp) < body.ScrollableHeight, "PageUp");
+            Assert.Equal(0, await After(Key.Home), 1);
+            await Close(window);
+        });
+
+        [Fact]
+        public Task Checkboxes_read_their_cautions_too() => WpfThread.Run(async () =>
+        {
+            var vm = Model(new StubDoctor { OnScan = (_, __, ___) => Task.FromResult(Reports.Laptop()) });
+            var window = WpfThread.Show(vm);
+            vm.Scan.Execute();
+            await vm.Running;
+            await WpfThread.Settle();
+            string help = UIElementAutomationPeer.CreatePeerForElement(WpfThread.Visible<CheckBox>(window).First()).GetHelpText();
+            Assert.Contains(vm.Result!.Fixes[0].Body, help);
+            Assert.Contains(Copy.LaptopAddressServer, help);
             await Close(window);
         });
 

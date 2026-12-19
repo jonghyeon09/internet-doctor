@@ -77,7 +77,7 @@ namespace InternetDoctor.Tests.Ui
         /// <summary>진짜 자판 대신 이 창에만 누름을 보낸다.</summary>
         public static void Press(Window window, Key key)
         {
-            foreach (var routed in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
+            foreach (var routed in new[] { Keyboard.PreviewKeyDownEvent, Keyboard.PreviewKeyUpEvent })
                 InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 0, key) { RoutedEvent = routed });
         }
 

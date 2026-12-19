@@ -8,6 +8,9 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using InternetDoctor.Fixing;
+using InternetDoctor.Judging;
+using InternetDoctor.Model;
 using InternetDoctor.Probes;
 
 namespace InternetDoctor.Ui.Demo
@@ -25,6 +28,8 @@ namespace InternetDoctor.Ui.Demo
             /// <summary>이 상태까지 가는 길.</summary>
             public Func<MainViewModel, Task> Go = _ => Task.CompletedTask;
             public Action<DemoPc> Setup = _ => { };
+            /// <summary>가짜 PC로 만들기 어려운 끝은 정해 둔 결과로 바꿔 준다.</summary>
+            public Func<IDoctor, IDoctor> Doctor = d => d;
             public bool ScrollToEnd;
         }
 
@@ -42,6 +47,9 @@ namespace InternetDoctor.Ui.Demo
         /// <summary>멈춰 둔 곳까지만 간다.</summary>
         static Task Begin(Command c) { c.Execute(); return Task.Delay(250); }
         static async Task BeginFix(MainViewModel m) { await Scan(m); await Begin(m.Fix); }
+
+        static Task Undo(MainViewModel m) => Do(m, m.Undo);
+        static FixRun Offline(Outcome outcome) => ScriptedDoctor.Run(true, (ProblemId.Dns, outcome));
 
         static readonly State[] States =
         {
@@ -75,6 +83,18 @@ namespace InternetDoctor.Ui.Demo
             new State { Name = "28-wifi-end", Pc = "wifi", Go = Scan, ScrollToEnd = true },
             new State { Name = "29-undo-end", Pc = "undo", Go = Scan, ScrollToEnd = true },
             new State { Name = "30-after-fix-end", Pc = "afterfix", Go = Fix, ScrollToEnd = true },
+            new State { Name = "31-remeasuring", Pc = "dns", Go = async m => { await BeginFix(m); m.TryClose(); }, Doctor = ScriptedDoctor.Remeasuring },
+            new State { Name = "32-app-stopping", Pc = "app", Go = async m => { await Scan(m); await Begin(m.FindApp); m.Cancel.Execute(); }, Setup = p => p.IgnoresCancel = true },
+            new State { Name = "33-dns-silent", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.NoChange)), ProblemId.Dns) },
+            new State { Name = "34-off-fix-undo", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(Offline(Outcome.ChangedUnmeasured), ProblemId.Dns) },
+            new State { Name = "35-off-fix-back", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(Offline(Outcome.RolledBack)) },
+            new State { Name = "36-off-fix-lock", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(Offline(Outcome.ChangedUnmeasured), null) },
+            new State { Name = "37-off-already", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(Offline(Outcome.ChangedUnmeasured) with { WasOnline = false }, ProblemId.Dns) },
+            new State { Name = "38-off-undone", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured)) },
+            new State { Name = "39-off-undo-left", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), ProblemId.UpdateSharing) },
+            new State { Name = "40-off-undo-back", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.RolledBack), ProblemId.Dns) },
+            new State { Name = "41-off-undo-skip", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { Skipped = new[] { (ProblemId.UpdateSharing, UndoCheck.ChangedElsewhere) } }) },
+            new State { Name = "42-off-undo-lock", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), null) },
         };
 
         public static int Run(string folder)
@@ -113,9 +133,12 @@ namespace InternetDoctor.Ui.Demo
             {
                 pc.StepMs = 1;
                 state.Setup(pc);
-                var model = pc.CreateModel();
-                var window = new MainWindow(model, () => { }) { Width = width, Height = height };
-                DemoStart.MoveAway(window);
+                var model = DemoPc.CreateModel(state.Doctor(pc.CreateDoctor()));
+                await model.StartAsync();
+                var window = new MainWindow(model, () => { })
+                {
+                    Width = width, Height = height, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = 0, ShowActivated = false, ShowInTaskbar = false,
+                };
                 window.Show();
                 await state.Go(model);
                 await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);

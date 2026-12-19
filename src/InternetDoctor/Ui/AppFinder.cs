@@ -25,6 +25,9 @@ namespace InternetDoctor.Ui
             Show(Copy.FindingApp, None);
         }
 
+        /// <summary>그만두기를 눌렀지만 권한 창이 닫히거나 재기가 끝나야 멈춘다.</summary>
+        public void Stopping() => Message = Copy.StoppingApp;
+
         public void End(string message) { IsFinding = false; Show(message, None); }
 
         /// <summary>목록이 없으면 답이 오지 않은 것이고, 비어 있으면 쟀지만 알 수 없는 것이다.</summary>

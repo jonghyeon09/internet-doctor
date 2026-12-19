@@ -84,7 +84,7 @@
 
     <DataTemplate x:Key="FixRow">
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,12">
-        <CheckBox IsChecked="{Binding IsChecked}" Style="{StaticResource FixCheck}" AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Body}">
+        <CheckBox IsChecked="{Binding IsChecked}" Style="{StaticResource FixCheck}" AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding HelpText}">
           <StackPanel>
             <TextBlock ui:Words.Text="{Binding Title}" Style="{StaticResource StrongText}" />
             <TextBlock ui:Words.Text="{Binding Body}" Style="{StaticResource SoftText}" />

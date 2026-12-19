@@ -31,7 +31,7 @@ namespace InternetDoctor.Ui
         public const string UndoDamagedSomeLeft = "예전에 바꾼 설정의 기록 일부가 망가졌어요. 읽을 수 있는 것만 되돌릴 수 있어요. 기록 파일은 지우지 않았어요.";
         public const string UndoUnreadable = "지금은 되돌리기 기록을 열 수 없어요. 검사는 할 수 있지만, 기록이 열릴 때까지 설정은 바꾸지 않아요. 잠시 뒤 프로그램을 다시 열어 보세요.";
         public static string UndoAvailable(int count) =>
-            $"이 프로그램으로 설정을 바꾼 기록이 {count}개 있어요. 그사이 다른 곳에서 바뀐 설정은 건드리지 않아요.";
+            $"이 프로그램으로 바꾼 설정 {count}개를 원래 값으로 돌릴 수 있어요.";
 
         // 검사 중
         public const string ScanningTitle = "인터넷을 검사하고 있어요";
@@ -182,6 +182,7 @@ namespace InternetDoctor.Ui
         public const string FindAppButton = "어떤 앱인지 확인";
         public const string FindAppPermission = "윈도우가 권한을 물어봐요. 설정은 바꾸지 않아요.";
         public const string FindingApp = "어떤 앱인지 재고 있어요. 윈도우가 권한을 물어보면 '예'를 눌러 주세요.";
+        public const string StoppingApp = "멈추고 있어요. 윈도우 권한 창이 떠 있으면 '아니요'를 눌러 주세요.";
         public const string StopButton = "그만두기";
         public const string AppsFound = "지금 많이 쓰는 앱이에요. 필요 없는 앱이면 직접 끄고 다시 검사해 보세요.";
         public const string AppsUndetermined = "어떤 앱인지 확인할 수 없어요. 내려받기나 영상, 게임을 켜 둔 앱이 있으면 잠시 끄고 다시 검사해 보세요.";
@@ -196,6 +197,10 @@ namespace InternetDoctor.Ui
         public const string UndoingBody = "바꾸기 전 값으로 돌리고 있어요. 윈도우가 권한을 물어보면 '예'를 눌러 주세요.";
         public const string CannotCloseNow = "지금은 닫을 수 없어요. 설정을 다 바꾸고 나면 닫을 수 있어요.";
 
+        public const string RemeasuringTitle = "설정은 다 바꿨어요. 나아졌는지 다시 재고 있어요";
+        public const string RemeasuringBody = "이제 설정은 더 바꾸지 않아요. 다 재면 결과를 보여 드릴게요.";
+        public const string CannotCloseMeasuring = "지금은 닫을 수 없어요. 나아졌는지 다 재고 나면 닫을 수 있어요.";
+
         // 아무것도 바꾸지 않고 돌아왔을 때
         public const string FixDeclined = "권한을 허용하지 않아서 아무것도 바꾸지 않았어요.";
         public const string FixNotSaved = "되돌릴 때 쓸 기록을 저장하지 못해서 아무것도 바꾸지 않았어요. 잠시 뒤 다시 해 보세요.";
@@ -205,15 +210,25 @@ namespace InternetDoctor.Ui
 
         // 고친 뒤
         public static string AfterFixTitle(int improved, int changed, int total) =>
-            improved == total ? "좋아졌어요"
+            total == 0 ? NothingFixed
+            : improved == total ? "좋아졌어요"
             : improved > 0 ? $"{total}개 중 {improved}개가 좋아졌어요"
             : changed > 0 ? "바꿨지만 나아졌다고 말할 수는 없어요" : "고치지 못했어요";
 
+        public const string NothingFixed = "바꾼 설정이 없어요";
+        public const string AlreadyOfflineTitle = "아직 인터넷이 안 돼요";
         public const string StillOfflineTitle = "지금 인터넷이 안 돼요";
-        public const string StillOfflineWithUndo = "바꾼 설정 때문일 수 있어요. 되돌려 볼까요?";
-        public const string StillOfflineNoUndo = "이 프로그램으로 되돌릴 설정은 없어요. 공유기를 껐다 켜고 다시 검사해 보세요.";
+        public const string StillOfflineRouter = "공유기를 껐다 켜고 2~3분 뒤에 다시 검사해 보세요. 그대로면 통신사에 문의해 보세요.";
+        public const string StillOfflineWithUndo = "이 프로그램이 바꾼 설정 때문일 수 있어요. 되돌려 볼까요?";
+        public const string StillOfflineUnreadable = "되돌리기 기록을 지금 열 수 없어서, 되돌릴 설정이 남았는지 확인하지 못했어요. " + StillOfflineRouter;
+        public const string AlreadyOffline = "바꾸기 전에도 인터넷이 확인되지 않았어요. " + StillOfflineRouter;
+        public const string AlreadyOfflineWithUndo = AlreadyOffline + " 바꾼 설정은 되돌리기로 원래 값으로 돌릴 수 있어요.";
+        public static string StillOfflineUndoLeft(int count) =>
+            $"아직 되돌릴 수 있는 설정이 {count}개 있으니 되돌리기를 한 번 더 눌러 보세요. 그래도 안 되면 공유기를 껐다 켜고 다시 검사해 보세요.";
         public const string UndoAdvised = "나아지지 않은 것이 있어요. 되돌리기를 누르면 이 프로그램으로 바꾼 설정을 원래 값으로 돌려요.";
         public const string UndoAdvisedMixed = "나아지지 않은 것이 있어요. 다만 되돌리기를 누르면 좋아진 것까지 함께 원래 값으로 돌아가요.";
+        public const string UndoSilentServer = "새 주소 서버가 답하지 않아서 사이트가 안 열릴 수 있어요. 되돌리기를 눌러 원래 값으로 돌려 주세요.";
+        public const string UndoSilentServerMixed = "새 주소 서버가 답하지 않아서 사이트가 안 열릴 수 있어요. 되돌리기를 누르는 것이 좋지만, 좋아진 것까지 함께 원래 값으로 돌아가요.";
         public const string UndoPossible = "마음에 들지 않으면 되돌리기로 이 프로그램이 바꾼 설정을 원래 값으로 돌릴 수 있어요.";
 
         public static string Subject(ProblemId id) => id switch
@@ -227,7 +242,7 @@ namespace InternetDoctor.Ui
         public static string OutcomeWord(FixResult r) => r.Outcome switch
         {
             Outcome.Improved => "좋아졌어요",
-            Outcome.NoChange => IsSlower(r) ? "더 느려졌어요" : "차이가 없어요",
+            Outcome.NoChange => IsSilentServer(r) ? "새 주소 서버가 답하지 않아요" : IsSlower(r) ? "더 느려졌어요" : "차이가 없어요",
             Outcome.ChangedUnmeasured => "바꿨지만 효과는 확인할 수 없어요",
             Outcome.RolledBack => "원래대로 돌려놓았어요",
             _ => "실패했어요",
@@ -240,7 +255,8 @@ namespace InternetDoctor.Ui
             {
                 case Outcome.Improved: return ImprovedSentence(r);
                 case Outcome.NoChange:
-                    return IsSlower(r) ? "바꾼 뒤에 다시 재 보니 더 느렸어요." : r.Id == ProblemId.Proxy
+                    return IsSilentServer(r) ? "바꾸기는 했지만, 바꾼 서버에 물어봐도 사이트 주소를 알려 주지 않았어요."
+                        : IsSlower(r) ? "바꾼 뒤에 다시 재 보니 더 느렸어요." : r.Id == ProblemId.Proxy
                         ? "바꿨지만 웹 사이트가 열리는 데는 차이가 없어요." : "바꿨지만 다시 재 보니 더 빨라지지 않았어요.";
                 case Outcome.ChangedUnmeasured:
                     return r.Id == ProblemId.UpdateSharing ? "공유를 껐어요. 공유는 저절로 멈출 때도 있어서 효과를 따로 재지 않아요."
@@ -251,6 +267,9 @@ namespace InternetDoctor.Ui
                         : "바꾸지 못했어요. 이 설정은 전과 같아요.";
             }
         }
+
+        /// <summary>바꾼 주소 서버가 답하지 않아 잰 값이 없는지.</summary>
+        public static bool IsSilentServer(FixResult r) => r.Id == ProblemId.Dns && r.Outcome == Outcome.NoChange && r.After == null;
 
         static string ImprovedSentence(FixResult r)
         {
@@ -279,8 +298,9 @@ namespace InternetDoctor.Ui
         public const string UndoFinished = "되돌리기를 마쳤어요";
         public const string UndoIncomplete = "되돌리지 못한 것이 있어요";
         public const string NothingToUndo = "되돌릴 설정이 없어요";
-        public const string UndoNotSure = "기록을 다시 열지 못해서, 모두 돌아갔는지 확인하지 못했어요.";
-        public static string UndoLeft(int count) => $"기록이 {count}개 더 남아 있어요. 되돌리기를 한 번 더 눌러 주세요.";
+        public const string UndoNotSure = "기록을 다시 열지 못해서, 모두 돌아갔는지 확인하지 못했어요. 잠시 뒤 다시 검사해 보세요.";
+        public static string UndoLeft(int count) => $"되돌릴 수 있는 설정이 {count}개 더 있어요. 되돌리기를 한 번 더 눌러 주세요.";
+        public const string UndoNext = "다시 검사하면 지금 상태를 볼 수 있어요.";
         public const string UndoneWord = "원래대로 돌렸어요", UndoFailedWord = "되돌리지 못했어요", UndoSkippedWord = "건드리지 않았어요";
 
         public static string UndoWord(Outcome outcome) => outcome == Outcome.ChangedUnmeasured ? UndoneWord : UndoFailedWord;
@@ -293,7 +313,7 @@ namespace InternetDoctor.Ui
         };
 
         public static string SkippedSentence(UndoCheck check) => check == UndoCheck.AdapterMissing
-            ? "그때 쓰던 랜카드나 와이파이 장치가 지금은 없어요. 다시 연결한 뒤 되돌리기를 눌러 주세요."
+            ? "그때 쓰던 랜카드나 와이파이 장치가 지금은 없어요. 다시 연결하고 검사하면 되돌릴 수 있어요."
             : "지금 값이 이 프로그램이 바꾼 값과 달라요. 다른 곳에서 바꿨거나 이미 원래 값일 수 있어서 그대로 두었어요.";
 
         // 자세히 화면으로 가고 오기, 복사

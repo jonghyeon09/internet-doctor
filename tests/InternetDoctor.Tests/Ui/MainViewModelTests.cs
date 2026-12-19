@@ -25,8 +25,7 @@ namespace InternetDoctor.Tests.Ui
         MainViewModel Create()
         {
             var vm = new MainViewModel(_doctor, r => "report of " + r.TakenAt.Year, _copy ?? _copied.Add, _open ?? _opened.Add);
-            vm.Start();
-            return vm;
+            return Runs.Started(vm);
         }
 
         async Task<MainViewModel> Scanned(Report? report = null)
@@ -87,13 +86,24 @@ namespace InternetDoctor.Tests.Ui
         }
 
         [Fact]
-        public void Nothing_can_run_before_the_undo_file_was_read()
+        public async Task Nothing_can_run_before_the_undo_file_was_read_on_another_thread()
         {
-            var vm = new MainViewModel(_doctor, r => "", _copied.Add, _opened.Add);
-            Assert.All(Runners(vm), c => Assert.False(c.CanExecute()));
-            vm.Start();
+            using (var gate = new ManualResetEventSlim())
+            {
+                int caller = 0, reader = 0;
+                _doctor.Undoable = () => { reader = Thread.CurrentThread.ManagedThreadId; gate.Wait(reader == caller ? 0 : 10000); return Runs.Undo(); };
+                var vm = new MainViewModel(_doctor, r => "", _copied.Add, _opened.Add);
+                Assert.All(Runners(vm), c => Assert.False(c.CanExecute()));
+                caller = Thread.CurrentThread.ManagedThreadId;
+                var starting = vm.StartAsync();
+                Assert.False(starting.IsCompleted); // 화면을 막지 않는다
+                Assert.All(Runners(vm), c => Assert.False(c.CanExecute()));
+                gate.Set();
+                await starting;
+                Assert.NotEqual(caller, reader);
+                Assert.True(vm.Scan.CanExecute());
+            }
             Assert.Equal(new[] { "load" }, _doctor.Calls);
-            Assert.True(vm.Scan.CanExecute());
         }
 
         [Fact]
@@ -104,6 +114,26 @@ namespace InternetDoctor.Tests.Ui
             var vm = Create();
             Assert.Equal((true, true), (vm.HasUndo, vm.Undo.CanExecute()));
             Assert.Contains("2개", vm.UndoText);
+        }
+
+        [Fact]
+        public async Task Undo_is_not_offered_for_entries_that_cannot_be_undone_now()
+        {
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns, ProblemId.UpdateSharing);
+            _doctor.IsReady = e => e.Id == ProblemId.Dns;
+            var vm = Create();
+            Assert.True(vm.HasUndo);
+            Assert.Contains("1개", vm.UndoText);
+
+            _doctor.IsReady = _ => false;
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", "83 ms")));
+            vm = Create();
+            Assert.Equal((false, false), (vm.HasUndo, vm.Undo.CanExecute()));
+            await Do(vm, vm.Scan);
+            Assert.False(vm.HasUndo);
+            await Do(vm, vm.Fix);
+            Assert.Equal((false, false), (vm.HasUndo, vm.After!.IsUndoAdvised));
+            Assert.DoesNotContain("되돌리기", vm.After.Body ?? "");
         }
 
         [Fact]
@@ -327,7 +357,7 @@ namespace InternetDoctor.Tests.Ui
         }
 
         [Fact]
-        public async Task Mixed_outcomes_are_told_one_by_one_and_undo_is_advised()
+        public async Task Mixed_outcomes_are_told_one_by_one_and_scanning_again_comes_first()
         {
             _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(
                 Runs.Item(ProblemId.Dns, Outcome.Improved, "84 ms", "12 ms"), Runs.Item(ProblemId.AutoTuning, Outcome.NoChange, "45 Mbps", "46 Mbps"),
@@ -339,7 +369,154 @@ namespace InternetDoctor.Tests.Ui
             Assert.Equal("3개 중 1개가 좋아졌어요", vm.After!.Title);
             Assert.Equal(new[] { "좋아졌어요", "차이가 없어요", "바꿨지만 효과는 확인할 수 없어요" }, vm.After.Items.Select(i => i.Word));
             Assert.Equal(new[] { true, false, false }, vm.After.Items.Select(i => i.IsGood));
-            Assert.Equal((true, true), (vm.HasUndo, vm.After.IsUndoAdvised));
+            Assert.Equal((true, false), (vm.HasUndo, vm.After.IsUndoAdvised)); // 좋아진 것까지 되돌리는 일을 권하지 않는다
+            Assert.Contains("좋아진 것까지", vm.After.Body);
+        }
+
+        [Fact]
+        public async Task Undo_is_advised_when_nothing_improved()
+        {
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", "83 ms"), Runs.Item(ProblemId.UpdateSharing, Outcome.ChangedUnmeasured)));
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns, ProblemId.UpdateSharing);
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            Assert.Equal((true, Copy.UndoAdvised), (vm.After!.IsUndoAdvised, vm.After.Body));
+        }
+
+        [Fact]
+        public async Task A_new_address_server_that_does_not_answer_is_not_called_the_same()
+        {
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", null)));
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            var item = vm.After!.Items.Single();
+            Assert.DoesNotContain("차이가 없", item.Word + item.Sentence);
+            Assert.Contains("답하지 않", item.Word);
+            Assert.True(vm.After.IsUndoAdvised);
+            Assert.Contains("답하지 않", vm.After.Body);
+            Assert.Contains("되돌리기", vm.After.Body);
+        }
+
+        [Fact]
+        public async Task A_run_without_results_is_not_called_better()
+        {
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            Assert.Equal((Copy.NothingFixed, false), (vm.After!.Title, vm.After.IsUndoAdvised));
+        }
+
+        [Fact]
+        public async Task Measuring_again_is_told_apart_from_changing()
+        {
+            var finish = Signal<FixRun>();
+            _doctor.OnFix = (_, __) => finish.Task;
+            var vm = await Scanned();
+            vm.Fix.Execute();
+            Assert.Equal((Copy.ChangingTitle, Copy.FixingBody), (vm.WorkingTitle, vm.WorkingText));
+            vm.TryClose();
+            Assert.Equal(Copy.CannotCloseNow, vm.Notice);
+            _doctor.Remeasuring!.Report(ProblemId.Dns);
+            Assert.True(SpinWait.SpinUntil(() => vm.WorkingTitle == Copy.RemeasuringTitle, 5000), "title");
+            Assert.True(SpinWait.SpinUntil(() => vm.Notice == Copy.CannotCloseMeasuring, 5000), "open message");
+            Assert.Equal((Copy.RemeasuringBody, false, false), (vm.WorkingText, vm.CanClose, vm.TryClose()));
+            Assert.Equal(Copy.CannotCloseMeasuring, vm.Notice);
+            finish.SetResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.Improved)));
+            await vm.Running;
+            _doctor.Remeasuring.Report(ProblemId.Dns); // 늦게 온 알림
+            await Task.Delay(50);
+            Assert.Equal((Screen.AfterFix, (string?)null), (vm.Screen, vm.Notice));
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            await Do(vm, vm.Scan);
+            var undoing = Signal<FixRun>();
+            _doctor.OnUndo = _ => undoing.Task;
+            vm.Undo.Execute();
+            Assert.Equal(Copy.ChangingTitle, vm.WorkingTitle); // 다음 일에 남지 않는다
+            undoing.SetResult(Runs.Of());
+            await vm.Running;
+        }
+
+        // 고치거나 되돌린 뒤에 인터넷이 안 될 때
+
+        static void SaysRouterAndScan(AfterModel after)
+        {
+            Assert.Contains("공유기", after.Body);
+            Assert.Contains("다시 검사", after.Body);
+        }
+
+        [Fact]
+        public void Offline_with_a_locked_record_never_says_there_is_nothing_to_undo()
+        {
+            var run = Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.ChangedUnmeasured)));
+            foreach (var after in new[] { AfterModel.ForFix(run, Runs.State(Runs.Unreadable)), AfterModel.ForUndo(run, Runs.State(Runs.Unreadable)),
+                AfterModel.ForFix(run with { WasOnline = false }, Runs.State(Runs.Unreadable)) })
+            {
+                Assert.Contains("기록을 지금 열 수 없", after.Body);
+                Assert.DoesNotContain("설정은 없", after.Body);
+                Assert.DoesNotContain("바꾼 설정 때문", after.Body);
+                Assert.False(after.IsUndoAdvised);
+                SaysRouterAndScan(after);
+            }
+        }
+
+        [Fact]
+        public void Offline_after_an_undo_that_skipped_everything_left_gives_another_next_step()
+        {
+            var run = Runs.Skipping(Runs.Offline(Runs.Of(Runs.Item(ProblemId.UpdateSharing, Outcome.ChangedUnmeasured))), ProblemId.Dns);
+            var after = AfterModel.ForUndo(run, Runs.State(Runs.Undo(ProblemId.Dns), _ => false));
+            Assert.False(after.IsUndoAdvised);
+            Assert.DoesNotContain("되돌리기", after.Body); // 다시 눌러도 같다
+            Assert.DoesNotContain("되돌릴 설정은 없", after.Body); // 건너뛴 것이 남아 있다
+            SaysRouterAndScan(after);
+        }
+
+        [Fact]
+        public void Offline_after_an_undo_that_was_put_back_does_not_advise_the_same_undo()
+        {
+            var run = Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.RolledBack)));
+            var after = AfterModel.ForUndo(run, Runs.State(Runs.Undo(ProblemId.Dns)));
+            Assert.False(after.IsUndoAdvised);
+            Assert.DoesNotContain("되돌리기", after.Body);
+            SaysRouterAndScan(after);
+
+            // 아직 해 보지 않은 것이 남았으면 다시 누를 까닭이 있다
+            after = AfterModel.ForUndo(run, Runs.State(Runs.Undo(ProblemId.Dns, ProblemId.UpdateSharing)));
+            Assert.True(after.IsUndoAdvised);
+            Assert.Contains("1개", after.Body);
+            SaysRouterAndScan(after);
+        }
+
+        [Fact]
+        public void Offline_after_a_fix_that_was_put_back_blames_nothing()
+        {
+            var after = AfterModel.ForFix(Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.RolledBack))), Runs.State(Runs.Undo()));
+            Assert.DoesNotContain("때문", after.Body);
+            Assert.False(after.IsUndoAdvised);
+            SaysRouterAndScan(after);
+        }
+
+        [Fact]
+        public void A_pc_that_was_already_offline_does_not_blame_the_change()
+        {
+            var run = Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.ChangedUnmeasured)), wasOnline: false);
+            var after = AfterModel.ForFix(run, Runs.State(Runs.Undo(ProblemId.Dns)));
+            Assert.Equal(("아직 인터넷이 안 돼요", false), (after.Title, after.IsUndoAdvised));
+            Assert.DoesNotContain("때문", after.Body);
+            SaysRouterAndScan(after);
+            Assert.Equal("아직 인터넷이 안 돼요", AfterModel.ForUndo(run, Runs.State(Runs.Undo())).Title);
+        }
+
+        [Fact]
+        public void Every_undo_ends_with_a_next_step()
+        {
+            foreach (var outcome in new[] { Outcome.ChangedUnmeasured, Outcome.Failed, Outcome.RolledBack })
+                foreach (var file in new[] { Runs.Undo(), Runs.Undo(ProblemId.Dns), Runs.Unreadable })
+                    foreach (var ready in new Func<UndoEntry, bool>[] { _ => true, _ => false })
+                        foreach (var run in new[] { Runs.Of(Runs.Item(ProblemId.Dns, outcome)), Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, outcome))) })
+                        {
+                            var after = AfterModel.ForUndo(run, Runs.State(file, ready));
+                            Assert.True(after.Body?.Contains("다시 검사") == true || after.Body?.Contains("한 번 더") == true, after.Title + ": " + after.Body);
+                        }
         }
 
         [Fact]
@@ -354,7 +531,7 @@ namespace InternetDoctor.Tests.Ui
             vm = await Scanned();
             _doctor.Undoable = () => Runs.Undo();
             await Do(vm, vm.Fix);
-            Assert.Equal((Copy.StillOfflineTitle, Copy.StillOfflineNoUndo, false, false), (vm.After!.Title, vm.After.Body, vm.HasUndo, vm.After.IsUndoAdvised));
+            Assert.Equal((Copy.StillOfflineTitle, Copy.StillOfflineRouter, false, false), (vm.After!.Title, vm.After.Body, vm.HasUndo, vm.After.IsUndoAdvised));
         }
 
         [Fact]
@@ -378,10 +555,11 @@ namespace InternetDoctor.Tests.Ui
 
         // 되돌리기
 
-        async Task<MainViewModel> Undone(FixRun run, UndoLoad before, UndoLoad after)
+        async Task<MainViewModel> Undone(FixRun run, UndoLoad before, UndoLoad after, Func<UndoEntry, bool>? readyAfter = null)
         {
             _doctor.Undoable = () => before;
-            _doctor.OnUndo = _ => { _doctor.Undoable = () => after; return Task.FromResult(run); };
+            _doctor.IsReady = _ => true;
+            _doctor.OnUndo = _ => { _doctor.Undoable = () => after; _doctor.IsReady = readyAfter ?? _doctor.IsReady; return Task.FromResult(run); };
             var vm = Create();
             await Do(vm, vm.Undo);
             return vm;
@@ -407,9 +585,9 @@ namespace InternetDoctor.Tests.Ui
         internal async Task Skipped_items_are_listed_with_their_reason(UndoCheck check, string reason)
         {
             var run = Runs.Of(Runs.Item(ProblemId.UpdateSharing, Outcome.ChangedUnmeasured)) with { Skipped = new[] { (ProblemId.Dns, check) } };
-            var vm = await Undone(run, Runs.Undo(ProblemId.Dns, ProblemId.UpdateSharing), Runs.Undo(ProblemId.Dns));
+            var vm = await Undone(run, Runs.Undo(ProblemId.Dns, ProblemId.UpdateSharing), Runs.Undo(ProblemId.Dns), _ => false);
             Assert.Equal(Copy.UndoIncomplete, vm.After!.Title);
-            Assert.Null(vm.After.Body); // 건너뛴 것은 다시 눌러도 같다
+            Assert.DoesNotContain("되돌리기", vm.After.Body); // 건너뛴 것은 다시 눌러도 같다
             Assert.Equal(Copy.UndoSkippedWord, vm.After.Items[1].Word);
             Assert.Contains(reason, vm.After.Items[1].Sentence);
         }
@@ -428,7 +606,7 @@ namespace InternetDoctor.Tests.Ui
         {
             var run = Runs.Of(Runs.Item(ProblemId.Dns, Outcome.ChangedUnmeasured)) with { StillOffline = true };
             var vm = await Undone(run, Runs.Undo(ProblemId.Dns), Runs.Undo());
-            Assert.Equal((Copy.StillOfflineTitle, Copy.StillOfflineNoUndo), (vm.After!.Title, vm.After.Body));
+            Assert.Equal((Copy.StillOfflineTitle, Copy.StillOfflineRouter), (vm.After!.Title, vm.After.Body));
         }
 
         [Fact]
@@ -496,6 +674,23 @@ namespace InternetDoctor.Tests.Ui
             Assert.Equal((Screen.Result, false, Copy.AppsStopped), (vm.Screen, app.IsFinding, app.Message));
         }
 
+        /// <summary>권한 창이 떠 있으면 바로 멈추지 못하므로 눌렀다는 것부터 보인다.</summary>
+        [Fact]
+        public async Task Stopping_is_shown_at_once_while_the_permission_prompt_is_open()
+        {
+            var prompt = Signal<ElevatedReply>();
+            _doctor.OnFindApp = _ => prompt.Task;
+            var vm = await Scanned(Reports.AppUsage());
+            vm.FindApp.Execute();
+            var app = vm.Result!.Advice.Single().App!;
+            vm.Cancel.Execute();
+            Assert.True(vm.IsBusy);
+            Assert.StartsWith("멈추고 있어요", app.Message);
+            prompt.SetResult(Apps(null, true));
+            await vm.Running;
+            Assert.Equal(Copy.AppsStopped, app.Message);
+        }
+
         [Fact]
         public async Task Find_app_is_offered_only_for_high_usage() => Assert.False((await Scanned(Reports.Fixable())).FindApp.CanExecute());
 
@@ -526,6 +721,19 @@ namespace InternetDoctor.Tests.Ui
             vm.ShowDetails.Execute();
             vm.CopyResult.Execute();
             Assert.Equal((Copy.Copied, "report of 2026"), (vm.Notice, _copied.Single()));
+        }
+
+        [Theory, InlineData(false), InlineData(true)]
+        public async Task Every_copy_is_announced_again(bool isBusy)
+        {
+            if (isBusy) _copy = _ => throw new InvalidOperationException();
+            var vm = await Scanned();
+            vm.ShowDetails.Execute();
+            vm.CopyResult.Execute();
+            var shown = new List<string?>();
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Notice)) shown.Add(vm.Notice); };
+            vm.CopyResult.Execute();
+            Assert.Equal(new[] { null, isBusy ? Copy.CopyFailed : Copy.Copied }, shown);
         }
 
         [Fact]

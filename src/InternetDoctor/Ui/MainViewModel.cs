@@ -25,13 +25,13 @@ namespace InternetDoctor.Ui
         Work _work;
         CancellationTokenSource? _stop;
         TaskCompletionSource<bool>? _meteredAnswer;
-        UndoLoad _undo = new UndoLoad(new UndoEntry[0], false);
-        bool _isStarted, _isShuttingDown, _wasDamaged;
+        UndoState _undo = UndoState.Nothing;
+        bool _isStarted, _isRemeasuring, _isShuttingDown, _wasDamaged;
         Report? _report;
         FixRun? _fixRun;
         Screen _screen = Screen.Start, _detailsFrom = Screen.Result;
         string? _notice;
-        string _scanStatus = "", _workingText = "";
+        string _scanStatus = "", _workingTitle = "", _workingText = "";
         IReadOnlyList<SegmentItem> _scanSegments = new SegmentItem[0];
         ResultModel? _result;
         AfterModel? _after;
@@ -54,7 +54,7 @@ namespace InternetDoctor.Ui
             DeclineMetered = new Command(() => Answer(false), () => IsAskingMetered);
             ShowDetails = new Command(OpenDetails, () => IsIdle && CanShowDetails);
             Back = new Command(() => { Notice = null; Screen = _detailsFrom; }, () => Screen == Screen.Details);
-            CopyResult = new Command(() => Notice = Succeeds(() => _copy(_reportText(_report!))) ? Copy.Copied : Copy.CopyFailed, () => IsIdle && Screen == Screen.Details);
+            CopyResult = new Command(() => Tell(Succeeds(() => _copy(_reportText(_report!))) ? Copy.Copied : Copy.CopyFailed), () => IsIdle && Screen == Screen.Details);
             OpenLocationSettings = new Command(() => Notice = Succeeds(() => _openLink(Links.LocationPrivacy)) ? null : Copy.LinkFailed, () => Screen == Screen.Details);
             _commands = new[] { Scan, Cancel, Fix, Undo, FindApp, AcceptMetered, DeclineMetered, ShowDetails, Back, CopyResult, OpenLocationSettings };
         }
@@ -78,15 +78,17 @@ namespace InternetDoctor.Ui
         /// <summary>지금 화면 위에 보이는 한 줄. 화면을 옮기거나 새 일을 시작하면 없어진다.</summary>
         public string? Notice { get => _notice; private set => Set(ref _notice, value); }
 
-        public bool HasUndo => _undo.Entries.Count > 0;
-        public string UndoText => Copy.UndoAvailable(_undo.Entries.Count);
+        /// <summary>지금 되돌릴 수 있는 것이 있을 때만 되돌리기를 보인다.</summary>
+        public bool HasUndo => _undo.Ready.Count > 0;
+        public string UndoText => Copy.UndoAvailable(_undo.Ready.Count);
         /// <summary>망가진 기록은 저장할 때 옆으로 옮겨져 다음에는 멀쩡해 보이므로, 한 번 보았으면 끝날 때까지 알린다.</summary>
-        public string? UndoNotice => _undo.Unreadable ? Copy.UndoUnreadable
+        public string? UndoNotice => _undo.File.Unreadable ? Copy.UndoUnreadable
             : !_wasDamaged ? null : HasUndo ? Copy.UndoDamagedSomeLeft : Copy.UndoDamagedNothingLeft;
 
         public string ScanStatus { get => _scanStatus; private set => Set(ref _scanStatus, value); }
         public IReadOnlyList<SegmentItem> ScanSegments { get => _scanSegments; private set => Set(ref _scanSegments, value); }
         public bool IsAskingMetered => _meteredAnswer != null;
+        public string WorkingTitle { get => _workingTitle; private set => Set(ref _workingTitle, value); }
         public string WorkingText { get => _workingText; private set => Set(ref _workingText, value); }
 
         public ResultModel? Result { get => _result; private set => Set(ref _result, value); }
@@ -102,10 +104,12 @@ namespace InternetDoctor.Ui
 
         bool IsIdle => _isStarted && !IsBusy && !_isShuttingDown;
 
-        /// <summary>창을 보이기 전에 부른다. 되돌리기 기록을 읽기 전에는 아무 명령도 되지 않는다.</summary>
-        public void Start()
+        /// <summary>화면 스레드에서 처음에 한 번 부른다. 되돌리기 기록을 읽기 전에는 아무 명령도 되지 않는다.</summary>
+        public Task StartAsync() => Running = StartCoreAsync();
+
+        async Task StartCoreAsync()
         {
-            Accept(ReadUndo());
+            await ReloadUndoAsync();
             _isStarted = true;
             Refresh();
         }
@@ -113,7 +117,7 @@ namespace InternetDoctor.Ui
         /// <summary>닫아도 되면 true. 안 되면 까닭을 화면에 보인다.</summary>
         public bool TryClose()
         {
-            if (!CanClose) Notice = Copy.CannotCloseNow;
+            if (!CanClose) Tell(_isRemeasuring ? Copy.CannotCloseMeasuring : Copy.CannotCloseNow);
             return CanClose;
         }
 
@@ -125,6 +129,13 @@ namespace InternetDoctor.Ui
             Refresh();
             await Running;
             await _doctor.DrainAsync();
+        }
+
+        /// <summary>같은 말이어도 다시 읽히게 지웠다가 쓴다.</summary>
+        void Tell(string notice)
+        {
+            Notice = null;
+            Notice = notice;
         }
 
         public void ShowUnexpected() => Notice = CanClose ? Copy.Unexpected : Copy.UnexpectedWhileChanging;
@@ -186,9 +197,8 @@ namespace InternetDoctor.Ui
         async Task FixAsync(CancellationToken ct)
         {
             var chosen = Chosen();
-            WorkingText = Copy.FixingBody;
-            Screen = Screen.Fixing;
-            var run = await _doctor.FixAsync(_report!, chosen, ct);
+            ShowChanging(Copy.FixingBody);
+            var run = await _doctor.FixAsync(_report!, chosen, new Progress<ProblemId>(_ => ShowRemeasuring()), ct);
             if (run.Declined || run.UndoSaveFailed)
             {
                 await ReturnAsync(Screen.Result, run.Declined ? Copy.FixDeclined : Copy.FixNotSaved);
@@ -199,11 +209,28 @@ namespace InternetDoctor.Ui
             ShowAfter(AfterModel.ForFix(run, _undo));
         }
 
+        void ShowChanging(string body)
+        {
+            _isRemeasuring = false;
+            WorkingTitle = Copy.ChangingTitle;
+            WorkingText = body;
+            Screen = Screen.Fixing;
+        }
+
+        /// <summary>알림은 늦게 올 수 있으므로 끝난 뒤의 것은 버린다.</summary>
+        void ShowRemeasuring()
+        {
+            if (_isRemeasuring || _work != Work.Fix || Screen != Screen.Fixing) return;
+            _isRemeasuring = true;
+            WorkingTitle = Copy.RemeasuringTitle;
+            WorkingText = Copy.RemeasuringBody;
+            if (Notice != null) Notice = Copy.CannotCloseMeasuring;
+        }
+
         async Task UndoAsync(CancellationToken ct)
         {
             var from = Screen;
-            WorkingText = Copy.UndoingBody;
-            Screen = Screen.Fixing;
+            ShowChanging(Copy.UndoingBody);
             var run = await _doctor.UndoAsync(ct);
             if (run.Declined || run.UndoSaveFailed)
             {
@@ -211,7 +238,7 @@ namespace InternetDoctor.Ui
                 return;
             }
             await ReloadUndoAsync();
-            ShowAfter(AfterModel.ForUndo(run, _undo with { Damaged = _wasDamaged }));
+            ShowAfter(AfterModel.ForUndo(run, _undo with { File = _undo.File with { Damaged = _wasDamaged } }));
         }
 
         /// <summary>닫지 못한다는 안내는 일이 끝나면 맞지 않으므로 지운다.</summary>
@@ -241,6 +268,7 @@ namespace InternetDoctor.Ui
         void CancelWork()
         {
             if (_work == Work.Scan) ScanStatus = Copy.Cancelling;
+            else _app.Stopping();
             _stop!.Cancel();
             SetAnswer(null);
             Refresh();
@@ -296,19 +324,19 @@ namespace InternetDoctor.Ui
             Fix.Refresh();
         }
 
-        UndoLoad ReadUndo()
+        UndoState ReadUndo()
         {
             try { return _doctor.LoadUndo(); }
-            catch (Exception) { return new UndoLoad(new UndoEntry[0], false, Unreadable: true); }
+            catch (Exception) { return UndoState.Nothing with { File = new UndoLoad(new UndoEntry[0], false, Unreadable: true) }; }
         }
 
-        /// <summary>파일이 잠겨 있으면 잠깐 기다리므로 화면을 막지 않게 다른 스레드에서 읽는다.</summary>
+        /// <summary>파일이 잠겨 있으면 잠깐 기다리고 지금 설정도 읽으므로 화면을 막지 않게 다른 스레드에서 읽는다.</summary>
         async Task ReloadUndoAsync() => Accept(await Task.Run(ReadUndo));
 
-        void Accept(UndoLoad undo)
+        void Accept(UndoState undo)
         {
             _undo = undo;
-            _wasDamaged |= undo.Damaged;
+            _wasDamaged |= undo.File.Damaged;
             Raise(nameof(HasUndo));
             Raise(nameof(UndoText));
             Raise(nameof(UndoNotice));

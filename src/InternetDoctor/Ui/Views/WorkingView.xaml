@@ -6,9 +6,9 @@
              x:ClassModifier="internal" Focusable="False">
   <ScrollViewer Style="{StaticResource Body}">
     <StackPanel Style="{StaticResource PageContent}">
-      <TextBlock ui:Words.Text="{x:Static ui:Copy.ChangingTitle}" Style="{StaticResource Heading}" />
-      <ProgressBar Style="{StaticResource Busy}" Margin="0,22,0,18" AutomationProperties.Name="{x:Static ui:Copy.ChangingTitle}" />
-      <TextBlock ui:Words.Text="{Binding WorkingText}" Style="{StaticResource Text}" />
+      <TextBlock ui:Words.Text="{Binding WorkingTitle}" Style="{StaticResource Heading}" />
+      <ProgressBar Style="{StaticResource Busy}" Margin="0,22,0,18" AutomationProperties.Name="{Binding WorkingTitle}" />
+      <ui:LiveText ui:Words.Text="{Binding WorkingText}" Style="{StaticResource Text}" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -38,6 +38,8 @@ namespace InternetDoctor.Ui
         public string Title { get; }
         public string Body { get; }
         public IReadOnlyList<string> Cautions { get; }
+        /// <summary>화면 읽기 프로그램이 이름 다음에 읽는 설명.</summary>
+        public string HelpText => string.Join(" ", new[] { Body }.Concat(Cautions));
         public bool IsChecked { get => _isChecked; set { if (Set(ref _isChecked, value)) _changed(); } }
     }
 

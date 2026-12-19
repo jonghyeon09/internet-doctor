@@ -30,6 +30,8 @@ namespace InternetDoctor.Ui.Demo
 
         public int StepMs = 700;
         public bool Declines, FailsProxy;
+        /// <summary>권한 창이 떠 있는 것처럼, 그만두기를 눌러도 바로 끝나지 않는다.</summary>
+        public bool IgnoresCancel;
         public IReadOnlyList<AppUsage> Apps = new[] { new AppUsage("GameLauncher", 31.4), new AppUsage("CloudBackup", 4.2) };
         /// <summary>이 이름의 단계("Dns", "Elevated" 등)에서 취소될 때까지 멈춘다.</summary>
         public string? HoldAt;
@@ -112,12 +114,8 @@ namespace InternetDoctor.Ui.Demo
 
         UndoStore Store => new UndoStore(_folder);
 
-        public MainViewModel CreateModel()
-        {
-            var model = new MainViewModel(new Doctor(this, this, this, Store, _ => Task.FromResult(!_proxy)), Desktop.PlainReport, _ => { }, _ => { });
-            model.Start();
-            return model;
-        }
+        public Doctor CreateDoctor() => new Doctor(this, this, this, Store, _ => Task.FromResult(!_proxy));
+        public static MainViewModel CreateModel(IDoctor doctor) => new MainViewModel(doctor, Desktop.PlainReport, _ => { }, _ => { });
 
         public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); }
 
@@ -167,6 +165,7 @@ namespace InternetDoctor.Ui.Demo
         // 권한 쪽: 권한 창 없이 같은 코드로 가짜 설정을 바꾼다
         public async Task<ElevatedReply> RunAsync(IReadOnlyList<string> ops, bool wasOnline, CancellationToken ct)
         {
+            if (IgnoresCancel) await Task.Delay(Timeout.Infinite);
             await Step("Elevated", ct);
             if (Declines) return new ElevatedReply(true, true, new OpResult[0], null, "declined");
             if (ops[0] == ElevatedHost.AppUsageOp) return new ElevatedReply(false, true, new OpResult[0], Apps, null);

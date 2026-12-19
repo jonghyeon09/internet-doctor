@@ -13,9 +13,10 @@ namespace InternetDoctor.Fixing
     internal sealed record FixResult(ProblemId Id, Outcome Outcome, string? Before, string? After);
 
     /// <summary>Declined나 UndoSaveFailed면 아무것도 바꾸지 않았고 Results는 비어 있다.
-    /// StillOffline이면 끝난 뒤에 인터넷이 안 된다. 원래 안 되던 PC에서는 고친 것이나 확인되지 않은 변경이 남아 있을 때만 true다(되돌릴지 물어볼 때).</summary>
+    /// StillOffline이면 끝난 뒤에 인터넷이 안 된다. 원래 안 되던 PC에서는 고친 것이나 확인되지 않은 변경이 남아 있을 때만 true다(되돌릴지 물어볼 때).
+    /// WasOnline은 바꾸기 전에 인터넷이 되는 것을 확인했는지다.</summary>
     internal sealed record FixRun(bool Declined, bool UndoSaveFailed, bool StillOffline,
-        IReadOnlyList<FixResult> Results, IReadOnlyList<(ProblemId Id, UndoCheck Check)> Skipped);
+        IReadOnlyList<FixResult> Results, IReadOnlyList<(ProblemId Id, UndoCheck Check)> Skipped, bool WasOnline = true);
 
     /// <summary>고른 문제를 고치거나 고친 것을 되돌리고, 언제 멈춰도 되돌릴 수 있게 되돌리기 파일을 맞춰 둔다.
     /// 첫 변경 전에 취소되면 예외이고 파일은 그대로다. 그 뒤에 취소되면 파일까지 마무리하고 결과를 준다.</summary>
@@ -68,14 +69,15 @@ namespace InternetDoctor.Fixing
         }
 
         /// <summary>report에서 고칠 수 있다고 한 문제 중 고른 것만 고친다. 설정을 읽고 쓰는 동안 부른 스레드를 막지 않는다.</summary>
-        public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, CancellationToken ct) =>
-            Task.Run(() => FixCoreAsync(report, chosen, ct));
+        /// <param name="remeasuring">설정을 다 바꾸고 다시 재기 시작한 문제를 알린다.</param>
+        public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, CancellationToken ct, IProgress<ProblemId>? remeasuring = null) =>
+            Task.Run(() => FixCoreAsync(report, chosen, remeasuring, ct));
 
         /// <summary>되돌릴 수 있는 항목을 되돌린다. 권한이 필요한 것은 한 번에 8개까지이고 나머지는 파일에 남아 다음에 되돌릴 수 있다.
         /// 되돌린 항목의 Outcome은 ChangedUnmeasured다.</summary>
         public Task<FixRun> UndoAsync(CancellationToken ct) => Task.Run(() => UndoCoreAsync(ct));
 
-        async Task<FixRun> FixCoreAsync(Report report, IReadOnlyList<ProblemId> chosen, CancellationToken ct)
+        async Task<FixRun> FixCoreAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId>? remeasuring, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             var problems = report.Problems.Where(p => FixPlan.CanFix(p) && chosen.Contains(p.Id)).ToList();
@@ -102,7 +104,7 @@ namespace InternetDoctor.Fixing
             var run = await RunAsync(file.Entries, during, changes, isFix: true, NoneSkipped, ct).ConfigureAwait(false);
             if (run.Declined || run.UndoSaveFailed) return run;
             var results = failed;
-            foreach (var c in changes) results.Add(await ResultAsync(c, report, ct).ConfigureAwait(false));
+            foreach (var c in changes) results.Add(await ResultAsync(c, report, remeasuring, ct).ConfigureAwait(false));
             return run with { Results = results.OrderBy(r => problems.FindIndex(p => p.Id == r.Id)).ToList() };
         }
 
@@ -174,7 +176,7 @@ namespace InternetDoctor.Fixing
                 .Where(e => e != null).Select(e => e!).ToList());
             bool matters = wasOnline || changes.Any(c => c.Outcome == Outcome.RolledBack || c.End == End.Unsure || (isFix && c.End == End.Done));
             bool offline = matters && !await ElevatedHost.IsOnlineAsync(_settings, _wait).ConfigureAwait(false);
-            return new FixRun(false, false, offline, changes.Select(Unmeasured).ToList(), skipped);
+            return new FixRun(false, false, offline, changes.Select(Unmeasured).ToList(), skipped, wasOnline);
         }
 
         bool TrySave(IReadOnlyList<UndoEntry> entries)
@@ -269,11 +271,11 @@ namespace InternetDoctor.Fixing
 
         static FixResult Unmeasured(Change c) => new FixResult(c.Id, c.Outcome, null, null);
 
-        Task<FixResult> ResultAsync(Change c, Report report, CancellationToken ct)
+        Task<FixResult> ResultAsync(Change c, Report report, IProgress<ProblemId>? remeasuring, CancellationToken ct)
         {
-            if (c.End == End.Done && c.To is RestoreDns dns) return Remeasure.DnsAsync(report, dns, _probes, ct);
-            if (c.End == End.Done && c.To is SetAutoTuning) return Remeasure.DownloadAsync(report, _probes, ct);
-            return Task.FromResult(Unmeasured(c));
+            if (c.End != End.Done || !(c.To is RestoreDns || c.To is SetAutoTuning)) return Task.FromResult(Unmeasured(c));
+            remeasuring?.Report(c.Id);
+            return c.To is RestoreDns dns ? Remeasure.DnsAsync(report, dns, _probes, ct) : Remeasure.DownloadAsync(report, _probes, ct);
         }
     }
 }

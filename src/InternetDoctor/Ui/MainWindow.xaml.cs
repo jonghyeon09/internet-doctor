@@ -1,6 +1,9 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace InternetDoctor.Ui
@@ -22,6 +25,33 @@ namespace InternetDoctor.Ui
             // 배율이 큰 노트북에서는 화면이 창보다 낮을 수 있다
             MinHeight = Math.Min(MinHeight, SystemParameters.WorkArea.Height);
             Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        }
+
+        /// <summary>글이 길면 초점이 아래 단추에 있어도 자판으로 넘겨 볼 수 있다.</summary>
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            base.OnPreviewKeyDown(e);
+            if (e.Handled || Keyboard.Modifiers != ModifierKeys.None || !(FindBody(this) is ScrollViewer body)) return;
+            switch (e.Key)
+            {
+                case Key.PageDown: body.PageDown(); break;
+                case Key.PageUp: body.PageUp(); break;
+                case Key.Home: body.ScrollToTop(); break;
+                case Key.End: body.ScrollToBottom(); break;
+                default: return;
+            }
+            e.Handled = true;
+        }
+
+        /// <summary>화면마다 하나씩 있는 본문.</summary>
+        static ScrollViewer? FindBody(DependencyObject parent)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if ((child as ScrollViewer ?? FindBody(child)) is ScrollViewer found) return found;
+            }
+            return null;
         }
 
         protected override void OnClosing(CancelEventArgs e)

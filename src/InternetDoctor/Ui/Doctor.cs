@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using InternetDoctor.Fixing;
@@ -16,6 +17,7 @@ namespace InternetDoctor.Ui
         static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(5);
         readonly ScanRunner _scan;
         readonly FixRunner _fix;
+        readonly ISettings _settings;
         readonly IElevated _elevated;
         readonly UndoStore _store;
 
@@ -23,16 +25,22 @@ namespace InternetDoctor.Ui
         {
             _scan = new ScanRunner(probes, () => DateTime.Now);
             _fix = new FixRunner(probes, settings, elevated, store, webWorks, () => DateTime.Now);
+            _settings = settings;
             _elevated = elevated;
             _store = store;
         }
 
-        public UndoLoad LoadUndo() => _store.Load();
+        public UndoState LoadUndo()
+        {
+            var file = _store.Load();
+            return new UndoState(file, file.Entries.Where(e => UndoStore.Check(e, _settings) == UndoCheck.Ready).ToList());
+        }
 
         public Task<Report> ScanAsync(Func<Task<bool>> confirmMeteredDownload, IProgress<ScanStage> progress, CancellationToken ct) =>
             _scan.RunAsync(confirmMeteredDownload, progress, ct);
 
-        public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, CancellationToken ct) => _fix.FixAsync(report, chosen, ct);
+        public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId> remeasuring, CancellationToken ct) =>
+            _fix.FixAsync(report, chosen, ct, remeasuring);
 
         public Task<FixRun> UndoAsync(CancellationToken ct) => _fix.UndoAsync(ct);
 

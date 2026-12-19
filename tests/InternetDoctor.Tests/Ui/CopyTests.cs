@@ -50,7 +50,9 @@ namespace InternetDoctor.Tests.Ui
             from values in new[] { (null, null), ("84 ms", "12 ms"), ("84 ms", null), ("12 ms", "84 ms"), ("40 Mbps", "93 Mbps"), ("93 Mbps", "40 Mbps"), ((string?)null, "0 ms") }
             select new FixResult(id, outcome, values.Item1, values.Item2);
 
-        static IEnumerable<UndoLoad> Loads() => new[]
+        static IEnumerable<UndoState> Loads() => Files().Select(f => Runs.State(f)).Concat(Files().Select(f => Runs.State(f, _ => false)));
+
+        static IEnumerable<UndoLoad> Files() => new[]
         {
             Runs.Undo(), Runs.Undo(ProblemId.Dns, ProblemId.Proxy), Runs.Unconfirmed(ProblemId.Dns, ProblemId.Proxy, ProblemId.AutoTuning, ProblemId.UpdateSharing),
             new UndoLoad(new UndoEntry[0], true), new UndoLoad(new UndoEntry[0], false, true),
@@ -63,15 +65,16 @@ namespace InternetDoctor.Tests.Ui
             foreach (ScanStage s in Enum.GetValues(typeof(ScanStage))) yield return Copy.Stage(s);
             foreach (ProblemId id in Enum.GetValues(typeof(ProblemId))) yield return Copy.Subject(id);
             yield return Copy.UndoAvailable(2);
+            foreach (var load in Loads()) foreach (var t in Texts(AfterModel.ForFix(Runs.Of(), load))) yield return t;
             yield return Copy.AppSpeed(3.21);
             foreach (int n in new[] { 0, 1, 4 }) yield return Copy.FixButton(n);
             foreach (var r in Reports.All()) foreach (var t in Texts(Model(r))) yield return t;
             foreach (var load in Loads())
                 foreach (var result in AllResults())
-                    foreach (bool offline in new[] { false, true })
+                    foreach (var (offline, wasOnline) in new[] { (false, true), (true, true), (true, false) })
                         foreach (var check in (UndoCheck[])Enum.GetValues(typeof(UndoCheck)))
                         {
-                            var run = new FixRun(false, false, offline, new[] { result }, new[] { (result.Id, check) });
+                            var run = new FixRun(false, false, offline, new[] { result }, new[] { (result.Id, check) }, wasOnline);
                             foreach (var t in Texts(AfterModel.ForFix(run, load)).Concat(Texts(AfterModel.ForUndo(run, load)))) yield return t;
                         }
         }
@@ -127,9 +130,9 @@ namespace InternetDoctor.Tests.Ui
         public void Failed_says_unchanged_only_when_that_is_known()
         {
             var failed = Runs.Item(ProblemId.Dns, Outcome.Failed);
-            Assert.Contains("전과 같아요", AfterModel.ForFix(Runs.Of(failed), Runs.Undo()).Items.Single().Sentence);
-            Assert.Contains("확인하지 못했어요", AfterModel.ForFix(Runs.Of(failed), Runs.Unconfirmed(ProblemId.Dns)).Items.Single().Sentence);
-            Assert.Contains("확인하지 못했어요", AfterModel.ForFix(Runs.Of(failed), new UndoLoad(new UndoEntry[0], false, true)).Items.Single().Sentence);
+            Assert.Contains("전과 같아요", AfterModel.ForFix(Runs.Of(failed), Runs.State(Runs.Undo())).Items.Single().Sentence);
+            Assert.Contains("확인하지 못했어요", AfterModel.ForFix(Runs.Of(failed), Runs.State(Runs.Unconfirmed(ProblemId.Dns))).Items.Single().Sentence);
+            Assert.Contains("확인하지 못했어요", AfterModel.ForFix(Runs.Of(failed), Runs.State(Runs.Unreadable)).Items.Single().Sentence);
         }
     }
 }

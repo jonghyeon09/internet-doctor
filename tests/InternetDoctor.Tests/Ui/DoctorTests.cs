@@ -15,11 +15,27 @@ namespace InternetDoctor.Tests.Ui
     {
         static Doctor Real(FixRig rig) => new Doctor(rig.Probes, rig.Settings, rig.Elevated, rig.Store, ct => rig.Web(ct));
 
-        static MainViewModel Open(FixRig rig)
+        static MainViewModel Open(FixRig rig) => Runs.Started(new MainViewModel(Real(rig), _ => "", _ => { }, _ => { }));
+
+        /// <summary>되돌릴 수 없는 기록은 단추를 만들지 않고, 파일에는 그대로 남는다.</summary>
+        [Fact]
+        public void Only_entries_that_can_be_undone_now_make_the_offer()
         {
-            var vm = new MainViewModel(Real(rig), _ => "", _ => { }, _ => { });
-            vm.Start();
-            return vm;
+            using (var rig = new FixRig())
+            {
+                rig.AllFixed();
+                Assert.Contains("4개", Open(rig).UndoText);
+                rig.Settings.SharingMode = 2;
+                rig.Settings.AutoTuning = "disabled";
+                var vm = Open(rig);
+                Assert.True(vm.HasUndo);
+                Assert.Contains("2개", vm.UndoText);
+                rig.Settings.ProxyEnabled = true;
+                rig.Settings.Dns[FixRig.Id] = FakeSettings.Automatic;
+                vm = Open(rig);
+                Assert.Equal((false, false), (vm.HasUndo, vm.Undo.CanExecute()));
+                Assert.Equal(4, rig.Saved.Count);
+            }
         }
 
         [Fact]
@@ -48,6 +64,8 @@ namespace InternetDoctor.Tests.Ui
                 await vm.Running;
                 Assert.Equal(Copy.UndoIncomplete, vm.After!.Title);
                 Assert.Equal(new[] { Copy.UndoneWord, Copy.UndoSkippedWord }, vm.After.Items.Select(i => i.Word));
+                Assert.False(vm.HasUndo); // 남은 것은 지금 되돌릴 수 없다
+                Assert.Equal(ProblemId.UpdateSharing, Assert.Single(rig.Saved).Id);
                 Assert.Equal((false, 2), (rig.Settings.Dns[FixRig.Id].V4Manual, rig.Settings.SharingMode));
             }
         }

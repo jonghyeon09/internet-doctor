@@ -706,5 +706,40 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(new[] { "Pc" }, _rig.Probes.Calls);
             Assert.Equal(new[] { DnsFixed, TuningFixed }, _rig.Saved);
         }
+    
+        sealed class Seen : IProgress<ProblemId>
+        {
+            readonly Action<ProblemId> _report;
+            public Seen(Action<ProblemId> report) { _report = report; }
+            public void Report(ProblemId value) => _report(value);
+        }
+
+        [Fact]
+        public async Task Remeasuring_is_reported_after_every_change_and_only_for_measured_items()
+        {
+            using (var rig = new FixRig())
+            {
+                var seen = new List<(ProblemId, int?, bool)>();
+                await rig.Runner().FixAsync(rig.Report, new[] { ProblemId.Dns, ProblemId.Proxy, ProblemId.AutoTuning, ProblemId.UpdateSharing }, CancellationToken.None,
+                    new Seen(id => seen.Add((id, rig.Settings.SharingMode, rig.Settings.ProxyEnabled))));
+                Assert.Equal(new[] { (ProblemId.Dns, (int?)0, false), (ProblemId.AutoTuning, (int?)0, false) }, seen);
+
+                seen.Clear();
+                await rig.Runner().FixAsync(rig.Report, new[] { ProblemId.UpdateSharing }, CancellationToken.None, new Seen(id => seen.Add((id, null, false))));
+                Assert.Empty(seen);
+            }
+        }
+
+        [Theory, InlineData(true), InlineData(false)]
+        public async Task Result_says_whether_the_pc_was_online_before(bool wasOnline)
+        {
+            using (var rig = new FixRig())
+            {
+                rig.Settings.Online = () => wasOnline;
+                var run = await rig.Fix(ProblemId.UpdateSharing);
+                Assert.Equal((wasOnline, !wasOnline), (run.WasOnline, run.StillOffline));
+                Assert.Equal(wasOnline, (await rig.Undo()).WasOnline);
+            }
+        }
     }
 }
