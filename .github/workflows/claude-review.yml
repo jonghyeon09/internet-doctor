@@ -1,0 +1,64 @@
+name: Claude PR 리뷰
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# 새 커밋이 올라오면 이전 리뷰는 취소한다.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # 포크 PR에는 시크릿이 전달되지 않으므로 같은 저장소의 PR만 리뷰한다.
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - run: pip install "anthropic>=2.19,<3"
+
+      - name: 변경 내용 추출
+        run: git diff "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
+
+      - name: 에이전트 리뷰
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_AGENT_ID: ${{ vars.CLAUDE_AGENT_ID }}
+          CLAUDE_ENVIRONMENT_ID: ${{ vars.CLAUDE_ENVIRONMENT_ID }}
+          # 저장소를 읽기만 할 수 있는 토큰이면 충분하다. 작업이 끝나면 만료된다.
+          GITHUB_TOKEN: ${{ github.token }}
+        # exec: 취소 신호가 셸이 아니라 파이썬에 바로 전달되게 한다.
+        run: exec python .github/scripts/claude_review.py "$RUNNER_TEMP/pr.diff" "$RUNNER_TEMP/review.md"
+
+      - name: PR에 댓글 작성
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          marker='<!-- claude-review -->'
+          { echo "$marker"; cat "$RUNNER_TEMP/review.md"; printf '\n\n---\n리뷰한 커밋: %s\n' "$HEAD_SHA"; } > "$RUNNER_TEMP/comment.md"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" --silent
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" --silent
+          fi
