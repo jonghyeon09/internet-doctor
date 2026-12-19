@@ -52,6 +52,10 @@ namespace InternetDoctor.Tests.Fixing
                 Assert.Equal((byte)3, arguments["downloadMode"]);
         }
 
+        /// <summary>표를 읽지 못하면 예외가 난다. 어느 쪽인지는 PC마다 다르다.</summary>
+        [Fact]
+        public void Wifi_devices_can_be_listed() => _out.WriteLine("has wifi " + AdapterProbe.HasWifi());
+
         [Fact]
         public async Task This_pc_is_online() => Assert.True(await new WindowsSettings().IsOnlineAsync());
 

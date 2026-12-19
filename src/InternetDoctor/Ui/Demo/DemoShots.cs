@@ -105,7 +105,7 @@ namespace InternetDoctor.Ui.Demo
             new State { Name = "51-dns-spare", Pc = "dead-dns-spare", Go = Scan },
             new State { Name = "52-proxy-spare", Pc = "proxy-spare", Go = Scan },
             new State { Name = "53-dns-profile", Pc = "dead-dns-spare", Go = Scan, Setup = p => p.SetDnsPerProfile() },
-            new State { Name = "54-details-dead", Pc = "dead-dns", Go = Details },
+            new State { Name = "54-details-dead", Pc = "dead-dns", Go = Details, ScrollToEnd = true },
         };
 
         /// <param name="only">이 글자로 시작하는 상태만. 비어 있으면 모두.</param>

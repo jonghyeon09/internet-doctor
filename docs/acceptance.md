@@ -15,7 +15,7 @@
 | 설정 | 명령 |
 |---|---|
 | DNS(자동인지, 등록 방식 포함) | `netsh interface ipv4 show dnsservers`, `netsh interface ipv6 show dnsservers` |
-| DNS를 직접 정했는지(네트워크 프로필 포함, 주소는 보이지 않음) | `Get-ChildItem HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip*\Parameters\Interfaces \| Select-Object PSPath, @{n='Adapter';e={[bool]$_.GetValue('NameServer')}}, @{n='Profile';e={[bool]$_.GetValue('ProfileNameServer')}}` |
+| DNS를 직접 정했는지(네트워크 프로필 포함, 주소는 보이지 않음) | `Get-ChildItem HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip*\Parameters\Interfaces\* \| Select-Object PSPath, @{n='Adapter';e={[bool]$_.GetValue('NameServer')}}, @{n='Profile';e={[bool]$_.GetValue('ProfileNameServer')}}` |
 | 프록시 | `Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' \| Select-Object ProxyEnable, ProxyServer` |
 | 자동 조정 | `netsh int tcp show global` |
 | 업데이트 공유 | `(Get-CimInstance -Namespace root\Microsoft\Windows\DeliveryOptimization -ClassName MSFT_DeliveryOptimizationConfig).DownloadMode` |

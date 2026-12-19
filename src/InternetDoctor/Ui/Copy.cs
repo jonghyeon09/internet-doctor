@@ -22,7 +22,7 @@ namespace InternetDoctor.Ui
         public const string StartTitle = "인터넷이 느린 곳을 찾아볼게요";
         public const string StartPromise = "1~2분 걸리고 데이터를 최대 100MB 써요. 검사만으로는 설정이 바뀌지 않아요.";
         public const string StartPrivacy = "속도를 재려고 Cloudflare, Google, KT와 사이트 4곳에 접속합니다. 결과는 이 PC에만 저장돼요.";
-        public const string StartLocation = "와이파이 신호 세기를 읽으려고 할 때 윈도우가 위치 권한을 한 번 물어볼 수 있어요. 거절해도 나머지 검사는 돼요.";
+        public const string StartLocation = "와이파이 신호 세기를 볼 때 윈도우가 위치 권한을 한 번 물어볼 수 있어요. 거절해도 나머지 검사는 돼요.";
         public const string ScanButton = "검사 시작";
         public const string ScanAgainButton = "다시 검사";
 
