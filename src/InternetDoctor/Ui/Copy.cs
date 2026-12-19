@@ -207,6 +207,7 @@ namespace InternetDoctor.Ui
         public const string FixStopped = "시작하기 전에 멈춰서 아무것도 바꾸지 않았어요.";
         public const string Unexpected = "예상하지 못한 문제가 생겨서 멈췄어요. 다시 해 보세요.";
         public const string UnexpectedWhileChanging = "예상하지 못한 문제가 생겨서 설정이 어디까지 바뀌었는지 확인하지 못했어요. '되돌리기'가 보이면 눌러 주세요.";
+        public const string UnexpectedNothingToUndo = "예상하지 못한 문제가 생겨서 설정이 어디까지 바뀌었는지 확인하지 못했어요. 다시 검사해서 지금 상태를 확인해 보세요.";
 
         // 고친 뒤
         public static string AfterFixTitle(int improved, int changed, int total) =>
@@ -227,8 +228,8 @@ namespace InternetDoctor.Ui
             $"아직 되돌릴 수 있는 설정이 {count}개 있으니 되돌리기를 한 번 더 눌러 보세요. 그래도 안 되면 공유기를 껐다 켜고 다시 검사해 보세요.";
         public const string UndoAdvised = "나아지지 않은 것이 있어요. 되돌리기를 누르면 이 프로그램으로 바꾼 설정을 원래 값으로 돌려요.";
         public const string UndoAdvisedMixed = "나아지지 않은 것이 있어요. 다만 되돌리기를 누르면 좋아진 것까지 함께 원래 값으로 돌아가요.";
-        public const string UndoSilentServer = "새 주소 서버가 답하지 않아서 사이트가 안 열릴 수 있어요. 되돌리기를 눌러 원래 값으로 돌려 주세요.";
-        public const string UndoSilentServerMixed = "새 주소 서버가 답하지 않아서 사이트가 안 열릴 수 있어요. 되돌리기를 누르는 것이 좋지만, 좋아진 것까지 함께 원래 값으로 돌아가요.";
+        public const string UndoSilentServer = "새 주소 서버가 제대로 답하지 않아서 사이트가 안 열릴 수 있어요. 되돌리기를 눌러 원래 값으로 돌려 주세요.";
+        public const string UndoSilentServerMixed = "새 주소 서버가 제대로 답하지 않아서 사이트가 안 열릴 수 있어요. 되돌리기를 누르는 것이 좋지만, 좋아진 것까지 함께 원래 값으로 돌아가요.";
         public const string UndoPossible = "마음에 들지 않으면 되돌리기로 이 프로그램이 바꾼 설정을 원래 값으로 돌릴 수 있어요.";
 
         public static string Subject(ProblemId id) => id switch
@@ -242,7 +243,7 @@ namespace InternetDoctor.Ui
         public static string OutcomeWord(FixResult r) => r.Outcome switch
         {
             Outcome.Improved => "좋아졌어요",
-            Outcome.NoChange => IsSilentServer(r) ? "새 주소 서버가 답하지 않아요" : IsSlower(r) ? "더 느려졌어요" : "차이가 없어요",
+            Outcome.NoChange => IsSilentServer(r) ? "새 주소 서버가 제대로 답하지 않아요" : IsSlower(r) ? "더 느려졌어요" : "차이가 없어요",
             Outcome.ChangedUnmeasured => "바꿨지만 효과는 확인할 수 없어요",
             Outcome.RolledBack => "원래대로 돌려놓았어요",
             _ => "실패했어요",
@@ -255,7 +256,7 @@ namespace InternetDoctor.Ui
             {
                 case Outcome.Improved: return ImprovedSentence(r);
                 case Outcome.NoChange:
-                    return IsSilentServer(r) ? "바꾸기는 했지만, 바꾼 서버에 물어봐도 사이트 주소를 알려 주지 않았어요."
+                    return IsSilentServer(r) ? "바꾸기는 했지만, 바꾼 서버가 사이트 주소를 제대로 알려 주지 않았어요."
                         : IsSlower(r) ? "바꾼 뒤에 다시 재 보니 더 느렸어요." : r.Id == ProblemId.Proxy
                         ? "바꿨지만 웹 사이트가 열리는 데는 차이가 없어요." : "바꿨지만 다시 재 보니 더 빨라지지 않았어요.";
                 case Outcome.ChangedUnmeasured:
@@ -268,8 +269,8 @@ namespace InternetDoctor.Ui
             }
         }
 
-        /// <summary>바꾼 주소 서버가 답하지 않아 잰 값이 없는지.</summary>
-        public static bool IsSilentServer(FixResult r) => r.Id == ProblemId.Dns && r.Outcome == Outcome.NoChange && r.After == null;
+        /// <summary>바꾼 주소 서버가 검사 때의 기준으로 죽었는지. 몇 번은 답했을 수 있다.</summary>
+        public static bool IsSilentServer(FixResult r) => r.Id == ProblemId.Dns && r.Outcome == Outcome.NoChange && r.AfterIsDead;
 
         static string ImprovedSentence(FixResult r)
         {
@@ -305,11 +306,12 @@ namespace InternetDoctor.Ui
 
         public static string UndoWord(Outcome outcome) => outcome == Outcome.ChangedUnmeasured ? UndoneWord : UndoFailedWord;
 
-        public static string UndoSentence(Outcome outcome) => outcome switch
+        /// <param name="canRetry">이 설정을 지금 다시 되돌릴 수 있어 되돌리기 단추가 보이는지.</param>
+        public static string UndoSentence(Outcome outcome, bool canRetry) => outcome switch
         {
             Outcome.ChangedUnmeasured => "바꾸기 전 값으로 돌아갔어요.",
             Outcome.RolledBack => "되돌리니 인터넷 연결이 확인되지 않아서, 되돌리기 전 값으로 다시 두었어요.",
-            _ => "원래 값으로 돌아갔는지 확인하지 못했어요. 잠시 뒤 되돌리기를 다시 눌러 보세요.",
+            _ => "원래 값으로 돌아갔는지 확인하지 못했어요. " + (canRetry ? "잠시 뒤 되돌리기를 다시 눌러 보세요." : "다시 검사해서 지금 상태를 확인해 보세요."),
         };
 
         public static string SkippedSentence(UndoCheck check) => check == UndoCheck.AdapterMissing
@@ -356,7 +358,8 @@ namespace InternetDoctor.Ui
             public static string DnsName(string key) => ServerName(key) + " DNS";
             public static string ProxyState(ProxyInfo p) => !p.Enabled ? Off : p.Reachable switch { true => "켜짐, 응답함", false => "켜짐, 응답 없음", _ => "켜짐, 응답은 확인할 수 없음" };
             public static string Level(string level) => level == "unknown" ? Unknown : level;
-            public static string Change(FixResult r) => r.Before == null && r.After == null ? OutcomeWord(r) : $"{r.Before ?? Unknown} → {r.After ?? Unknown}";
+            public static string Change(FixResult r) => r.Before == null && r.After == null ? OutcomeWord(r)
+                : $"{r.Before ?? Unknown} → {(!r.AfterIsDead ? r.After ?? Unknown : r.After == null ? NoReply : r.After + ", 절반 이상 " + NoReply)}";
         }
     }
 }

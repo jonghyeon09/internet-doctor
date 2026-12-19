@@ -386,7 +386,7 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public async Task A_new_address_server_that_does_not_answer_is_not_called_the_same()
         {
-            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", null)));
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", null, isDead: true)));
             _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
             var vm = await Scanned();
             await Do(vm, vm.Fix);
@@ -402,7 +402,7 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public void A_silent_address_server_makes_undo_primary_even_if_something_else_improved()
         {
-            var run = Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", null), Runs.Item(ProblemId.AutoTuning, Outcome.Improved, "45 Mbps", "93 Mbps"));
+            var run = Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", null, isDead: true), Runs.Item(ProblemId.AutoTuning, Outcome.Improved, "45 Mbps", "93 Mbps"));
             var after = AfterModel.ForFix(run, Runs.State(Runs.Undo(ProblemId.Dns, ProblemId.AutoTuning)));
             Assert.True(after.IsUndoAdvised);
             Assert.Contains("답하지 않", after.Body);
@@ -412,6 +412,59 @@ namespace InternetDoctor.Tests.Ui
             after = AfterModel.ForFix(run, Runs.State(Runs.Undo(ProblemId.Dns, ProblemId.AutoTuning), e => e.Id == ProblemId.AutoTuning));
             Assert.False(after.IsUndoAdvised);
             Assert.False(AfterModel.ForFix(run, Runs.State(Runs.Undo(ProblemId.Dns), _ => false)).IsUndoAdvised);
+        }
+
+        /// <summary>몇 번은 답했어도 검사 때의 기준으로 죽은 서버면 답하지 않는 것이다.</summary>
+        [Fact]
+        public void A_server_that_answered_only_a_few_times_is_shown_as_not_answering()
+        {
+            var after = AfterModel.ForFix(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", "10 ms", isDead: true)), Runs.State(Runs.Undo(ProblemId.Dns)));
+            Assert.Contains("답하지 않", after.Items.Single().Word);
+            Assert.Contains("답하지 않", after.Body);
+            Assert.True(after.IsUndoAdvised);
+            after = AfterModel.ForFix(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", "80 ms")), Runs.State(Runs.Undo(ProblemId.Dns)));
+            Assert.Equal("차이가 없어요", after.Items.Single().Word);
+        }
+
+        static string FailedUndoSentence(UndoState left)
+        {
+            var after = AfterModel.ForUndo(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.Failed)), left);
+            Assert.Contains("확인하지 못했", after.Items.Single().Sentence);
+            return after.Items.Single().Sentence;
+        }
+
+        [Fact]
+        public void A_failed_undo_that_is_ready_can_be_pressed_again() =>
+            Assert.Contains("되돌리기를 다시 눌러", FailedUndoSentence(Runs.State(Runs.Unconfirmed(ProblemId.Dns))));
+
+        [Fact]
+        public void A_failed_undo_whose_original_value_is_already_there_asks_for_a_scan()
+        {
+            string sentence = FailedUndoSentence(Runs.State(Runs.Unconfirmed(ProblemId.Dns, ProblemId.UpdateSharing), e => e.Id != ProblemId.Dns));
+            Assert.DoesNotContain("되돌리기", sentence); // 다른 항목의 단추가 있어도
+            Assert.Contains("다시 검사", sentence);
+        }
+
+        [Fact]
+        public void A_failed_undo_with_a_locked_record_asks_for_a_scan()
+        {
+            string sentence = FailedUndoSentence(Runs.State(Runs.Unreadable));
+            Assert.DoesNotContain("되돌리기", sentence);
+            Assert.Contains("다시 검사", sentence);
+        }
+
+        /// <summary>같은 문제라도 랜과 와이파이의 기록은 서로 다른 항목이다.</summary>
+        [Fact]
+        public void Entries_of_another_adapter_do_not_count_as_the_same_item()
+        {
+            UndoEntry Dns(string adapter) => new UndoEntry(ProblemId.Dns, $"dnsset|{adapter}|dhcp|dhcp", $"dnsset|{adapter}|1.1.1.1|dhcp", new DateTime(2026, 12, 18), false);
+            var lan = Dns("{00000000-0000-0000-0000-000000000001}");
+            var wifi = Dns("{00000000-0000-0000-0000-000000000002}");
+            var left = Runs.State(new UndoLoad(new[] { lan, wifi }, false), e => e == wifi);
+            var failed = new FixResult(ProblemId.Dns, Outcome.Failed, null, null, Target: lan);
+            Assert.DoesNotContain("되돌리기", AfterModel.ForUndo(Runs.Of(failed), left).Items.Single().Sentence);
+            Assert.Contains("되돌리기", AfterModel.ForUndo(Runs.Of(failed with { Target = wifi }), left).Items.Single().Sentence);
+            Assert.True(AfterModel.ForUndo(Runs.Of(failed with { Outcome = Outcome.RolledBack }), left).IsUndoAdvised); // 와이파이 쪽은 아직 해 볼 만하다
         }
 
         [Fact]
@@ -558,6 +611,35 @@ namespace InternetDoctor.Tests.Ui
             await Do(vm, vm.Fix);
             Assert.Equal((Screen.AfterFix, "고치지 못했어요"), (vm.Screen, vm.After!.Title));
         }
+
+        /// <summary>되돌리기가 끝나지 못하고 고친 뒤 화면으로 돌아왔는데 단추가 없어졌으면, 그 화면의 글도 단추를 누르라고 하지 않는다.</summary>
+        [Theory, InlineData("throws"), InlineData("declined"), InlineData("not saved")]
+        public async Task Coming_back_to_the_after_screen_shows_what_can_be_undone_now(string end)
+        {
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", null, isDead: true)));
+            var vm = await Scanned();
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            await Do(vm, vm.Fix);
+            Assert.True(vm.After!.IsUndoAdvised);
+            _doctor.Undoable = () => Runs.Undo();
+            _doctor.OnUndo = _ => end == "throws" ? throw new InvalidOperationException("boom")
+                : Task.FromResult(Runs.Of() with { Declined = end == "declined", UndoSaveFailed = end == "not saved" });
+            var shown = new List<string>();
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Notice) && vm.Notice != null) shown.Add(vm.Notice); };
+            await Do(vm, vm.Undo);
+            Assert.Single(shown); // 맞지 않는 안내가 잠깐이라도 읽히지 않는다
+            Assert.Equal((Screen.AfterFix, false, true, false), (vm.Screen, vm.HasUndo, vm.After!.IsFix, vm.After.IsUndoAdvised));
+            Assert.DoesNotContain("되돌리기", vm.After.Body ?? "");
+            Assert.DoesNotContain("되돌리기", vm.Notice);
+            if (end == "throws") Assert.Contains("다시 검사", vm.Notice);
+        }
+
+        [Theory]
+        [InlineData(null, true, "84 ms → 응답 없음")]
+        [InlineData("10 ms", true, "84 ms → 10 ms, 절반 이상 응답 없음")]
+        [InlineData("80 ms", false, "84 ms → 80 ms")]
+        public void Details_do_not_show_a_dead_server_as_a_faster_one(string? after, bool isDead, string expected) =>
+            Assert.Equal(expected, Copy.Details.Change(Runs.Item(ProblemId.Dns, Outcome.NoChange, "84 ms", after, isDead)));
 
         [Fact]
         public async Task Unexpected_fix_error_admits_the_settings_are_unknown()
@@ -776,6 +858,10 @@ namespace InternetDoctor.Tests.Ui
             vm.ShowDetails.Execute();
             vm.OpenLocationSettings.Execute();
             Assert.Equal(Copy.LinkFailed, vm.Notice);
+            var shown = new List<string?>();
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Notice)) shown.Add(vm.Notice); };
+            vm.OpenLocationSettings.Execute();
+            Assert.Equal(new[] { null, Copy.LinkFailed }, shown); // 같은 말이어도 다시 알린다
         }
 
         // 닫기

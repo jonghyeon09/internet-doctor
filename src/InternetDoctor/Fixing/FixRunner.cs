@@ -9,8 +9,9 @@ using InternetDoctor.Probes;
 
 namespace InternetDoctor.Fixing
 {
-    /// <summary>Before와 After는 "84 ms"처럼 단위가 붙은 숫자이고, 없으면 null이다.</summary>
-    internal sealed record FixResult(ProblemId Id, Outcome Outcome, string? Before, string? After);
+    /// <summary>Before와 After는 "84 ms"처럼 단위가 붙은 숫자이고, 없으면 null이다.
+    /// AfterIsDead는 바꾼 DNS 서버가 검사 때의 기준(ProblemJudge.IsDead)으로 죽은 것인지다. Target은 바꾸려던 설정의 기록이고, 바꿀 계획을 세우지 못했으면 null이다.</summary>
+    internal sealed record FixResult(ProblemId Id, Outcome Outcome, string? Before, string? After, bool AfterIsDead = false, UndoEntry? Target = null);
 
     /// <summary>Declined나 UndoSaveFailed면 아무것도 바꾸지 않았고 Results는 비어 있다.
     /// StillOffline이면 끝난 뒤에 인터넷이 안 된다. 원래 안 되던 PC에서는 고친 것이나 확인되지 않은 변경이 남아 있을 때만 true다(되돌릴지 물어볼 때).
@@ -269,13 +270,14 @@ namespace InternetDoctor.Fixing
             catch (Exception) { throw new OperationCanceledException(ct); }
         }
 
-        static FixResult Unmeasured(Change c) => new FixResult(c.Id, c.Outcome, null, null);
+        static FixResult Unmeasured(Change c) => new FixResult(c.Id, c.Outcome, null, null, Target: c.During);
 
-        Task<FixResult> ResultAsync(Change c, Report report, IProgress<ProblemId>? remeasuring, CancellationToken ct)
+        async Task<FixResult> ResultAsync(Change c, Report report, IProgress<ProblemId>? remeasuring, CancellationToken ct)
         {
-            if (c.End != End.Done || !(c.To is RestoreDns || c.To is SetAutoTuning)) return Task.FromResult(Unmeasured(c));
+            if (c.End != End.Done || !(c.To is RestoreDns || c.To is SetAutoTuning)) return Unmeasured(c);
             remeasuring?.Report(c.Id);
-            return c.To is RestoreDns dns ? Remeasure.DnsAsync(report, dns, _probes, ct) : Remeasure.DownloadAsync(report, _probes, ct);
+            var measured = c.To is RestoreDns dns ? Remeasure.DnsAsync(report, dns, _probes, ct) : Remeasure.DownloadAsync(report, _probes, ct);
+            return await measured.ConfigureAwait(false) with { Target = c.During };
         }
     }
 }

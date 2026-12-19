@@ -257,6 +257,28 @@ namespace InternetDoctor.Tests.Ui
         });
 
         [Fact]
+        public Task Closing_during_the_first_undo_read_waits_for_it_and_starts_nothing() => WpfThread.Run(async () =>
+        {
+            using (var gate = new ManualResetEventSlim())
+            {
+                var doctor = new StubDoctor { Undoable = () => { gate.Wait(10000); return Runs.Undo(ProblemId.Dns); } };
+                var vm = new MainViewModel(doctor, _ => "", _ => { }, _ => { });
+                bool isClosed = false;
+                var window = WpfThread.Show(vm);
+                window.Closed += (_, __) => isClosed = true;
+                var starting = vm.StartAsync();
+                window.Close();
+                await WpfThread.Settle();
+                Assert.Equal((false, false, false), (window.IsVisible, isClosed, starting.IsCompleted));
+                gate.Set();
+                for (int i = 0; i < 100 && !isClosed; i++) await Task.Delay(20);
+                Assert.True(isClosed);
+                Assert.Equal(new[] { "load", "drain" }, doctor.Calls);
+                Assert.Equal((false, false), (vm.Scan.CanExecute(), vm.Undo.CanExecute()));
+            }
+        });
+
+        [Fact]
         public Task The_window_refuses_to_close_while_settings_change() => WpfThread.Run(async () =>
         {
             var fixing = new TaskCompletionSource<FixRun>();

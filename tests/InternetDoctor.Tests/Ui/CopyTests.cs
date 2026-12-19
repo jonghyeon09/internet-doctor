@@ -48,7 +48,8 @@ namespace InternetDoctor.Tests.Ui
             from id in new[] { ProblemId.Dns, ProblemId.Proxy, ProblemId.AutoTuning, ProblemId.UpdateSharing }
             from outcome in (Outcome[])Enum.GetValues(typeof(Outcome))
             from values in new[] { (null, null), ("84 ms", "12 ms"), ("84 ms", null), ("12 ms", "84 ms"), ("40 Mbps", "93 Mbps"), ("93 Mbps", "40 Mbps"), ((string?)null, "0 ms") }
-            select new FixResult(id, outcome, values.Item1, values.Item2);
+            from isDead in id == ProblemId.Dns && outcome == Outcome.NoChange ? new[] { false, true } : new[] { false }
+            select new FixResult(id, outcome, values.Item1, values.Item2, isDead);
 
         static IEnumerable<UndoState> Loads() => Files().Select(f => Runs.State(f)).Concat(Files().Select(f => Runs.State(f, _ => false)));
 
@@ -86,6 +87,27 @@ namespace InternetDoctor.Tests.Ui
             Assert.True(texts.Count > 130, $"only {texts.Count} texts were checked");
             Assert.DoesNotContain(texts, t => Banned.Any(b => t.IndexOf(b, StringComparison.OrdinalIgnoreCase) >= 0));
             Assert.DoesNotContain(texts, string.IsNullOrWhiteSpace);
+        }
+
+        /// <summary>단추가 없는 화면에서 되돌리기를 누르라고 하지 않는다.</summary>
+        [Fact]
+        public void No_text_asks_for_an_undo_button_that_is_not_shown()
+        {
+            int checkedStates = 0;
+            foreach (var load in Loads().Where(l => l.Ready.Count == 0))
+                foreach (var result in AllResults())
+                    foreach (var (offline, wasOnline) in new[] { (false, true), (true, true), (true, false) })
+                        foreach (var check in new[] { UndoCheck.ChangedElsewhere, UndoCheck.AdapterMissing })
+                        {
+                            var run = new FixRun(false, false, offline, new[] { result }, new[] { (result.Id, check) }, wasOnline);
+                            foreach (var after in new[] { AfterModel.ForFix(run, load), AfterModel.ForUndo(run, load) })
+                            {
+                                checkedStates++;
+                                Assert.False(after.IsUndoAdvised);
+                                Assert.DoesNotContain(Texts(after), t => t != Copy.UndoFinished && (t.Replace("되돌리기 기록", "").Contains("되돌리기") && !t.Contains("되돌리기 전 값") || t.Contains("되돌려 볼까")));
+                            }
+                        }
+            Assert.True(checkedStates > 1000);
         }
 
         /// <summary>고친 뒤 "좋아졌어요"라는 말은 좋아진 것이 확인됐을 때만 나온다.</summary>

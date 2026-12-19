@@ -730,6 +730,20 @@ namespace InternetDoctor.Tests.Fixing
             }
         }
 
+        /// <summary>검사 때와 같은 기준: 절반 이상 답하지 않으면 죽은 서버다.</summary>
+        [Theory, InlineData(0, true), InlineData(5, true), InlineData(6, false), InlineData(10, false)]
+        public async Task New_server_is_dead_by_the_same_rule_as_the_scan(int answered, bool isDead)
+        {
+            using (var rig = new FixRig())
+            {
+                rig.Probes.Dns = _ => rig.Report.Data.Dns with { Current = new DnsServerResult("current", 10, answered, answered == 0 ? (double?)null : 80) };
+                var result = (await rig.Fix(ProblemId.Dns)).Results.Single();
+                Assert.Equal((Outcome.NoChange, isDead), (result.Outcome, result.AfterIsDead));
+                Assert.Equal(rig.Saved.Single().RestoreOp, result.Target?.RestoreOp);
+                Assert.Equal(FixRig.ToDhcp, (await rig.Undo()).Results.Single().Target?.RestoreOp);
+            }
+        }
+
         [Theory, InlineData(true), InlineData(false)]
         public async Task Result_says_whether_the_pc_was_online_before(bool wasOnline)
         {

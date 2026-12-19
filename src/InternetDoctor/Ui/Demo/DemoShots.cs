@@ -96,6 +96,9 @@ namespace InternetDoctor.Ui.Demo
             new State { Name = "41-off-undo-skip", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { Skipped = new[] { (ProblemId.UpdateSharing, UndoCheck.ChangedElsewhere) } }) },
             new State { Name = "42-off-undo-lock", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), null) },
             new State { Name = "43-dns-mixed", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.NoChange), (ProblemId.AutoTuning, Outcome.Improved)), ProblemId.Dns, ProblemId.AutoTuning) },
+            new State { Name = "44-undo-unsure", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.Failed))) },
+            new State { Name = "45-undo-lock", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.Failed)), null) },
+            new State { Name = "46-undo-retry", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.Failed)), ProblemId.Dns) },
         };
 
         /// <param name="only">이 글자로 시작하는 상태만. 비어 있으면 모두.</param>

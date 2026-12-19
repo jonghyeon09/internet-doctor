@@ -35,6 +35,7 @@ namespace InternetDoctor.Ui
         IReadOnlyList<SegmentItem> _scanSegments = new SegmentItem[0];
         ResultModel? _result;
         AfterModel? _after;
+        Func<AfterModel>? _buildAfter;
         DetailsModel? _details;
         AppFinder _app = new AppFinder();
 
@@ -55,7 +56,7 @@ namespace InternetDoctor.Ui
             ShowDetails = new Command(OpenDetails, () => IsIdle && CanShowDetails);
             Back = new Command(() => { Notice = null; Screen = _detailsFrom; }, () => Screen == Screen.Details);
             CopyResult = new Command(() => Tell(Succeeds(() => _copy(_reportText(_report!))) ? Copy.Copied : Copy.CopyFailed), () => IsIdle && Screen == Screen.Details);
-            OpenLocationSettings = new Command(() => Notice = Succeeds(() => _openLink(Links.LocationPrivacy)) ? null : Copy.LinkFailed, () => Screen == Screen.Details);
+            OpenLocationSettings = new Command(() => Tell(Succeeds(() => _openLink(Links.LocationPrivacy)) ? null : Copy.LinkFailed), () => Screen == Screen.Details);
             _commands = new[] { Scan, Cancel, Fix, Undo, FindApp, AcceptMetered, DeclineMetered, ShowDetails, Back, CopyResult, OpenLocationSettings };
         }
 
@@ -132,7 +133,7 @@ namespace InternetDoctor.Ui
         }
 
         /// <summary>같은 말이어도 다시 읽히게 지웠다가 쓴다.</summary>
-        void Tell(string notice)
+        void Tell(string? notice)
         {
             Notice = null;
             Notice = notice;
@@ -161,7 +162,7 @@ namespace InternetDoctor.Ui
                 {
                     if (work == Work.FindApp) _app.End(Copy.AppsNoAnswer);
                     else if (work == Work.Scan) await ReturnAsync(Screen.Start, Copy.Unexpected);
-                    else await ReturnAsync(from, Copy.UnexpectedWhileChanging);
+                    else await ReturnAsync(from, Copy.UnexpectedWhileChanging, Copy.UnexpectedNothingToUndo);
                 }
                 finally
                 {
@@ -172,11 +173,13 @@ namespace InternetDoctor.Ui
             }
         }
 
-        async Task ReturnAsync(Screen screen, string notice)
+        /// <param name="nothingToUndo">되돌릴 것이 없을 때 notice 대신 쓸 말.</param>
+        async Task ReturnAsync(Screen screen, string notice, string? nothingToUndo = null)
         {
             await ReloadUndoAsync();
+            if (screen == Screen.AfterFix) After = _buildAfter!(); // 그사이 되돌릴 수 있는 것이 달라졌을 수 있다
             Screen = screen;
-            Notice = notice;
+            Notice = HasUndo ? notice : nothingToUndo ?? notice;
         }
 
         async Task ScanAsync(CancellationToken ct)
@@ -206,7 +209,7 @@ namespace InternetDoctor.Ui
             }
             await ReloadUndoAsync();
             _fixRun = run;
-            ShowAfter(AfterModel.ForFix(run, _undo));
+            ShowAfter(() => AfterModel.ForFix(run, _undo));
         }
 
         void ShowChanging(string body)
@@ -238,14 +241,15 @@ namespace InternetDoctor.Ui
                 return;
             }
             await ReloadUndoAsync();
-            ShowAfter(AfterModel.ForUndo(run, _undo with { File = _undo.File with { Damaged = _wasDamaged } }));
+            ShowAfter(() => AfterModel.ForUndo(run, _undo with { File = _undo.File with { Damaged = _wasDamaged } }));
         }
 
         /// <summary>닫지 못한다는 안내는 일이 끝나면 맞지 않으므로 지운다.</summary>
-        void ShowAfter(AfterModel after)
+        void ShowAfter(Func<AfterModel> build)
         {
             Notice = null;
-            After = after;
+            _buildAfter = build;
+            After = build();
             Screen = Screen.AfterFix;
         }
 

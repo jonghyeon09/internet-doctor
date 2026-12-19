@@ -30,7 +30,7 @@ namespace InternetDoctor.Ui
         public static AfterModel ForFix(FixRun run, UndoState undo)
         {
             var items = run.Results.Select(r => new AfterItem(Copy.Subject(r.Id), Copy.OutcomeWord(r),
-                Copy.OutcomeSentence(r, MayBeChanged(r.Id, undo.File)), r.Outcome == Outcome.Improved)).ToList();
+                Copy.OutcomeSentence(r, MayBeChanged(r, undo.File)), r.Outcome == Outcome.Improved)).ToList();
             bool canUndo = undo.Ready.Count > 0;
             if (run.StillOffline)
             {
@@ -43,8 +43,8 @@ namespace InternetDoctor.Ui
 
             int improved = run.Results.Count(r => r.Outcome == Outcome.Improved);
             int changed = run.Results.Count(r => r.Outcome == Outcome.NoChange || r.Outcome == Outcome.ChangedUnmeasured);
-            var worthUndoing = run.Results.Where(r => undo.Ready.Any(e => e.Id == r.Id)
-                && (r.Outcome == Outcome.NoChange || (r.Outcome == Outcome.Failed && MayBeChanged(r.Id, undo.File)))).ToList();
+            var worthUndoing = run.Results.Where(r => IsReady(r, undo)
+                && (r.Outcome == Outcome.NoChange || (r.Outcome == Outcome.Failed && MayBeChanged(r, undo.File)))).ToList();
             bool isSilent = worthUndoing.Any(Copy.IsSilentServer); // 웹 전체가 멈출 수 있어 좋아진 것이 있어도 되돌리기가 먼저다
             string? body = isSilent ? (improved > 0 ? Copy.UndoSilentServerMixed : Copy.UndoSilentServer)
                 : worthUndoing.Count > 0 ? (improved > 0 ? Copy.UndoAdvisedMixed : Copy.UndoAdvised)
@@ -55,14 +55,20 @@ namespace InternetDoctor.Ui
         static string OfflineTitle(FixRun run) => run.WasOnline ? Copy.StillOfflineTitle : Copy.AlreadyOfflineTitle;
 
         /// <summary>확인되지 않은 기록이 남았거나 기록을 읽지 못하면, 실패했어도 그대로라고 말할 수 없다.</summary>
-        static bool MayBeChanged(ProblemId id, UndoLoad undo) => undo.Unreadable || undo.Entries.Any(e => e.Id == id && !e.Confirmed);
+        static bool MayBeChanged(FixResult r, UndoLoad undo) => undo.Unreadable || undo.Entries.Any(e => IsOf(r, e) && !e.Confirmed);
+
+        /// <summary>바로 이 설정을 지금 되돌릴 수 있는지.</summary>
+        static bool IsReady(FixResult r, UndoState undo) => undo.Ready.Any(e => IsOf(r, e));
+
+        /// <summary>이 결과의 기록인지. 같은 문제라도 어댑터가 다르면 다른 설정이다.</summary>
+        static bool IsOf(FixResult r, UndoEntry e) => r.Target == null ? e.Id == r.Id : UndoStore.IsSameTarget(e, r.Target);
 
         public static AfterModel ForUndo(FixRun run, UndoState undo)
         {
-            var items = run.Results.Select(r => new AfterItem(Copy.Subject(r.Id), Copy.UndoWord(r.Outcome), Copy.UndoSentence(r.Outcome), IsUndone(r)))
+            var items = run.Results.Select(r => new AfterItem(Copy.Subject(r.Id), Copy.UndoWord(r.Outcome), Copy.UndoSentence(r.Outcome, IsReady(r, undo)), IsUndone(r)))
                 .Concat(run.Skipped.Select(s => new AfterItem(Copy.Subject(s.Id), Copy.UndoSkippedWord, Copy.SkippedSentence(s.Check), false))).ToList();
             // 되돌려도 인터넷이 안 되어 다시 둔 것은 한 번 더 해도 같다
-            int worthRetrying = undo.Ready.Count(e => !run.Results.Any(r => r.Id == e.Id && r.Outcome == Outcome.RolledBack));
+            int worthRetrying = undo.Ready.Count(e => !run.Results.Any(r => r.Outcome == Outcome.RolledBack && IsOf(r, e)));
             if (run.StillOffline)
                 return new AfterModel(false, OfflineTitle(run), undo.File.Unreadable ? Copy.StillOfflineUnreadable
                     : worthRetrying > 0 ? Copy.StillOfflineUndoLeft(worthRetrying) : Copy.StillOfflineRouter, worthRetrying > 0, items);

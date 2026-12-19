@@ -19,9 +19,9 @@ namespace InternetDoctor.Fixing
                 var pc = await probes.ReadPcAsync(ct).ConfigureAwait(false);
                 // 그사이 다른 어댑터를 쓰게 됐거나 아직 예전 서버로 보이면 새 서버를 잰 것이 아니다
                 if (!string.Equals(pc.Adapter?.Id, applied.AdapterId, StringComparison.OrdinalIgnoreCase) || !applied.IsV4StateOf(pc.Adapter!.Dns))
-                    return (Outcome.ChangedUnmeasured, null);
+                    return (Outcome.ChangedUnmeasured, null, false);
                 var now = (await probes.MeasureDnsAsync(pc, ct).ConfigureAwait(false)).Current;
-                return (OutcomeJudge.Dns(old, now), Text(now.MedianMs, "ms"));
+                return (OutcomeJudge.Dns(old, now), Text(now.MedianMs, "ms"), ProblemJudge.IsDead(now));
             }, ct);
         }
 
@@ -31,20 +31,20 @@ namespace InternetDoctor.Fixing
             double? old = OutcomeJudge.Average(report.Downloads);
             return CompareAsync(ProblemId.AutoTuning, Text(old, "Mbps"), async () =>
             {
-                if (old == null) return (Outcome.ChangedUnmeasured, null);
+                if (old == null) return (Outcome.ChangedUnmeasured, null, false);
                 var first = await probes.MeasureDownloadAsync(ct).ConfigureAwait(false);
                 var now = new[] { first, await probes.MeasureDownloadAsync(ct).ConfigureAwait(false) };
-                return (OutcomeJudge.Download(report.Downloads, now), Text(OutcomeJudge.Average(now), "Mbps"));
+                return (OutcomeJudge.Download(report.Downloads, now), Text(OutcomeJudge.Average(now), "Mbps"), false);
             }, ct);
         }
 
-        static async Task<FixResult> CompareAsync(ProblemId id, string? before, Func<Task<(Outcome, string?)>> measure, CancellationToken ct)
+        static async Task<FixResult> CompareAsync(ProblemId id, string? before, Func<Task<(Outcome, string?, bool)>> measure, CancellationToken ct)
         {
             try
             {
                 ct.ThrowIfCancellationRequested();
-                var (outcome, after) = await measure().ConfigureAwait(false);
-                return new FixResult(id, outcome, before, after);
+                var (outcome, after, isDead) = await measure().ConfigureAwait(false);
+                return new FixResult(id, outcome, before, after, isDead);
             }
             catch (Exception) { return new FixResult(id, Outcome.ChangedUnmeasured, before, null); }
         }

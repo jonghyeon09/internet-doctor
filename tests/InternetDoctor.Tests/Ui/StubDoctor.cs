@@ -47,7 +47,7 @@ namespace InternetDoctor.Tests.Ui
             return model;
         }
         public static FixRun Of(params FixResult[] results) => new FixRun(false, false, false, results, new (ProblemId, UndoCheck)[0]);
-        public static FixResult Item(ProblemId id, Outcome outcome, string? before = null, string? after = null) => new FixResult(id, outcome, before, after);
+        public static FixResult Item(ProblemId id, Outcome outcome, string? before = null, string? after = null, bool isDead = false) => new FixResult(id, outcome, before, after, isDead);
         public static UndoLoad Undo(params ProblemId[] ids) => new UndoLoad(ids.Select(id => Entry(id, true)).ToList(), false);
         public static UndoLoad Unconfirmed(params ProblemId[] ids) => new UndoLoad(ids.Select(id => Entry(id, false)).ToList(), false);
         static UndoEntry Entry(ProblemId id, bool confirmed) => new UndoEntry(id, "sharing|3", "sharing|0", new DateTime(2026, 12, 18), confirmed);

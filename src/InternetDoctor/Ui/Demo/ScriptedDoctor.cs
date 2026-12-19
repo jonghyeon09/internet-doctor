@@ -25,7 +25,8 @@ namespace InternetDoctor.Ui.Demo
         public bool HoldsRemeasuring;
 
         public static FixRun Run(bool isOffline, params (ProblemId Id, Outcome Outcome)[] results) => new FixRun(false, false, isOffline,
-            results.Select(r => new FixResult(r.Id, r.Outcome, r.Id == ProblemId.Dns ? "84 ms" : null, null)).ToList(), new (ProblemId, UndoCheck)[0]);
+            results.Select(r => new FixResult(r.Id, r.Outcome, r.Id == ProblemId.Dns ? "84 ms" : null, null,
+                AfterIsDead: r.Id == ProblemId.Dns && r.Outcome == Outcome.NoChange)).ToList(), new (ProblemId, UndoCheck)[0]);
 
         /// <summary>left는 끝난 뒤 되돌릴 수 있는 것. null이면 기록을 열지 못한다.</summary>
         public static Func<IDoctor, IDoctor> ForFix(FixRun end, params ProblemId[]? left) => pc => new ScriptedDoctor(pc, end, UndoState.Nothing, State(left));
