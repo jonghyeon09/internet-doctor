@@ -16,9 +16,10 @@ namespace InternetDoctor.Fixing
     /// <summary>Declined나 UndoSaveFailed면 아무것도 바꾸지 않았고 Results는 비어 있다.
     /// StillOffline이면 끝난 뒤에 인터넷이 안 된다. 원래 안 되던 PC에서는 고친 것이나 확인되지 않은 변경이 남아 있을 때만 true다(되돌릴지 물어볼 때).
     /// WasOnline은 바꾸기 전에 인터넷이 되는 것을 확인했는지다.
+    /// IsOriginalDnsSilent는 되돌린 뒤 인터넷이 안 되는 까닭이 원래의 DNS 서버가 답하지 않아서임을 확인했는지다.
     /// MayHaveChanged는 설정이 하나라도 바뀌었거나 바뀌었는지 알 수 없을 때 true다(확실히 실패했거나 확실히 되돌린 것, 건너뛴 것, 계획이 없던 것은 아니다).</summary>
     internal sealed record FixRun(bool Declined, bool UndoSaveFailed, bool StillOffline,
-        IReadOnlyList<FixResult> Results, IReadOnlyList<(ProblemId Id, UndoCheck Check)> Skipped, bool WasOnline = true, bool MayHaveChanged = false);
+        IReadOnlyList<FixResult> Results, IReadOnlyList<(ProblemId Id, UndoCheck Check)> Skipped, bool WasOnline = true, bool MayHaveChanged = false, bool IsOriginalDnsSilent = false);
 
     /// <summary>고른 문제를 고치거나 고친 것을 되돌리고, 언제 멈춰도 되돌릴 수 있게 되돌리기 파일을 맞춰 둔다.
     /// 첫 변경 전에 취소되면 예외이고 파일은 그대로다. 그 뒤에 취소되면 파일까지 마무리하고 결과를 준다.</summary>
@@ -76,7 +77,7 @@ namespace InternetDoctor.Fixing
             Task.Run(() => FixCoreAsync(report, chosen, remeasuring, ct));
 
         /// <summary>되돌릴 수 있는 항목을 되돌린다. 권한이 필요한 것은 한 번에 8개까지이고 나머지는 파일에 남아 다음에 되돌릴 수 있다.
-        /// 되돌린 항목의 Outcome은 ChangedUnmeasured다.</summary>
+        /// 되돌린 항목의 Outcome은 ChangedUnmeasured다. 원래 값이 죽은 DNS 서버나 프록시여도 사용자가 부탁한 대로 되돌려 두고, 연결이 끊겼다고 다시 바꾸지 않는다.</summary>
         public Task<FixRun> UndoAsync(CancellationToken ct) => Task.Run(() => UndoCoreAsync(ct));
 
         async Task<FixRun> FixCoreAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId>? remeasuring, CancellationToken ct)
@@ -125,7 +126,11 @@ namespace InternetDoctor.Fixing
             if (changes.Count == 0) return new FixRun(false, false, false, new FixResult[0], skipped);
 
             var during = file.Entries.Select(e => changes.FirstOrDefault(c => ReferenceEquals(c.Untouched, e))?.During ?? e).ToList();
-            return await RunAsync(file.Entries, during, changes, isFix: false, skipped, ct).ConfigureAwait(false);
+            var run = await RunAsync(file.Entries, during, changes, isFix: false, skipped, ct).ConfigureAwait(false);
+            if (!run.StillOffline) return run;
+            foreach (var dns in changes.Where(c => c.End == End.Done).Select(c => c.To).OfType<RestoreDns>())
+                if (await Remeasure.IsSilentAsync(dns, _probes, ct).ConfigureAwait(false)) return run with { IsOriginalDnsSilent = true };
+            return run;
         }
 
         static FixRun Finished(IReadOnlyList<FixResult> results) => new FixRun(false, false, false, results, NoneSkipped);
@@ -153,7 +158,7 @@ namespace InternetDoctor.Fixing
             try
             {
                 ct.ThrowIfCancellationRequested();
-                var reply = elevated.Count == 0 ? null : await RunElevatedAsync(elevated, wasOnline, ct).ConfigureAwait(false);
+                var reply = elevated.Count == 0 ? null : await RunElevatedAsync(elevated, isFix && wasOnline, ct).ConfigureAwait(false);
                 if (reply?.Declined == true)
                 {
                     TrySave(before);
@@ -196,10 +201,10 @@ namespace InternetDoctor.Fixing
         }
 
         /// <summary>취소 예외는 아무것도 시작되지 않았다는 뜻이다. 다른 예외는 어디까지 했는지 모르므로 끊긴 답으로 본다.</summary>
-        async Task<ElevatedReply> RunElevatedAsync(IReadOnlyList<Change> changes, bool wasOnline, CancellationToken ct)
+        async Task<ElevatedReply> RunElevatedAsync(IReadOnlyList<Change> changes, bool rollBackIfOffline, CancellationToken ct)
         {
             ElevatedReply reply;
-            try { reply = await _elevated.RunAsync(changes.Select(c => c.To.Encode()).Distinct().ToList(), wasOnline, ct).ConfigureAwait(false); }
+            try { reply = await _elevated.RunAsync(changes.Select(c => c.To.Encode()).Distinct().ToList(), rollBackIfOffline, ct).ConfigureAwait(false); }
             catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
             {
                 reply = new ElevatedReply(false, false, new OpResult[0], null, e.Message);

@@ -92,7 +92,7 @@ namespace InternetDoctor.Ui.Demo
             new State { Name = "37-off-already", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(Offline(Outcome.ChangedUnmeasured) with { WasOnline = false }, ProblemId.Dns) },
             new State { Name = "38-off-undone", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured)) },
             new State { Name = "39-off-undo-left", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), ProblemId.UpdateSharing) },
-            new State { Name = "40-off-undo-back", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.RolledBack), ProblemId.Dns) },
+            new State { Name = "47-undo-silent", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { IsOriginalDnsSilent = true }) },
             new State { Name = "41-off-undo-skip", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { Skipped = new[] { (ProblemId.UpdateSharing, UndoCheck.ChangedElsewhere) } }) },
             new State { Name = "42-off-undo-lock", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), null) },
             new State { Name = "43-dns-mixed", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.NoChange), (ProblemId.AutoTuning, Outcome.Improved)), ProblemId.Dns, ProblemId.AutoTuning) },

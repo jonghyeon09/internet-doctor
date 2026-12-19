@@ -303,6 +303,8 @@ namespace InternetDoctor.Ui
         public const string NothingToUndo = "되돌릴 설정이 없어요";
         public const string UndoNotSure = "기록을 다시 열지 못해서, 모두 돌아갔는지 확인하지 못했어요. 잠시 뒤 다시 검사해 보세요.";
         public static string UndoLeft(int count) => $"되돌릴 수 있는 설정이 {count}개 더 있어요. 되돌리기를 한 번 더 눌러 주세요.";
+        public const string UndoneServerSilent = "설정은 모두 바꾸기 전 값으로 돌아갔어요. 그런데 원래 쓰던 주소 서버가 답하지 않아서 사이트가 열리지 않아요. 다시 검사하면 이 문제를 찾아서 다시 고칠 수 있어요.";
+        public const string UndonePartlyServerSilent = "원래 쓰던 주소 서버로 돌아갔는데, 그 서버가 답하지 않아서 사이트가 열리지 않아요. 다시 검사하면 이 문제를 찾아서 다시 고칠 수 있어요.";
         public const string UndoNext = "다시 검사하면 지금 상태를 볼 수 있어요.";
         public const string UndoneWord = "원래대로 돌렸어요", UndoFailedWord = "되돌리지 못했어요", UndoSkippedWord = "건드리지 않았어요";
 
@@ -312,7 +314,6 @@ namespace InternetDoctor.Ui
         public static string UndoSentence(Outcome outcome, bool canRetry) => outcome switch
         {
             Outcome.ChangedUnmeasured => "바꾸기 전 값으로 돌아갔어요.",
-            Outcome.RolledBack => "되돌리니 인터넷 연결이 확인되지 않아서, 되돌리기 전 값으로 다시 두었어요.",
             _ => "원래 값으로 돌아갔는지 확인하지 못했어요. " + (canRetry ? "잠시 뒤 되돌리기를 다시 눌러 보세요." : "다시 검사해서 지금 상태를 확인해 보세요."),
         };
 

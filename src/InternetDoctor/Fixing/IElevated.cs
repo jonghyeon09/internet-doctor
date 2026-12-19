@@ -22,6 +22,7 @@ namespace InternetDoctor.Fixing
     {
         /// <summary>
         /// 권한 창을 한 번 띄워 작업을 맡긴다. ops는 FixOp.Encode한 글자들이거나 "app-usage" 하나다.
+        /// wasOnline이 true면 바꾼 뒤 인터넷이 끊겼을 때 모두 되돌린다. 원래 안 되던 PC와, 되돌리기처럼 끊겨도 그대로 두어야 하는 일에는 false를 준다.
         /// 시작하기 전에 취소되면 예외, 시작한 뒤에 취소되면 기다리기만 그만두고 그때까지 받은 결과를 준다.
         /// </summary>
         Task<ElevatedReply> RunAsync(IReadOnlyList<string> ops, bool wasOnline, CancellationToken ct);

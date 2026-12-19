@@ -44,7 +44,7 @@ namespace InternetDoctor.Tests.Fixing
             await _rig.Undo();
             var call = Assert.Single(_rig.Elevated.Calls);
             Assert.Equal(new[] { ToDhcp, "autotuning|disabled", "sharing|3" }, call.Ops);
-            Assert.True(call.WasOnline);
+            Assert.False(call.WasOnline); // 되돌리기는 연결이 끊겨도 다시 바꾸지 않는다
             Assert.Equal("proxy|1", _rig.Applied.Last());
             Assert.Equal(entries.Select(e => e with { Confirmed = false }), during);
             Assert.Empty(_rig.Probes.Calls);
@@ -126,15 +126,73 @@ namespace InternetDoctor.Tests.Fixing
         }
 
         [Fact]
-        public async Task Undo_that_cuts_the_connection_is_rolled_back_and_the_entry_stays()
+        public async Task Undo_to_a_dead_server_restores_everything_and_says_why_the_internet_is_gone()
         {
-            var entries = _rig.AllFixed().Take(1).ToArray();
-            _rig.Store.Save(entries);
-            _rig.Settings.Online = () => _rig.Settings.Dns[Id].V4Manual;
+            _rig.Settings.DeadServers.Add("192.0.2.1");
+            await _rig.Fix(Dns, Tuning);
+            Assert.Equal((true, "normal"), (_rig.Settings.Dns[Id].V4Manual, _rig.Settings.AutoTuning));
+            Assert.Equal(2, _rig.Saved.Count);
             var run = await _rig.Undo();
-            Assert.Equal(new[] { "Dns RolledBack" }, Show(run));
-            Assert.False(run.StillOffline);
-            Assert.Equal(entries, _rig.Saved);
+            Assert.Equal(new[] { "Dns ChangedUnmeasured", "AutoTuning ChangedUnmeasured" }, Show(run));
+            Assert.Equal((false, "disabled"), (_rig.Settings.Dns[Id].V4Manual, _rig.Settings.AutoTuning));
+            Assert.Equal((true, true, true), (run.WasOnline, run.StillOffline, run.IsOriginalDnsSilent));
+            Assert.Empty(_rig.Saved);
+        }
+
+        [Fact]
+        public async Task An_item_that_fails_by_itself_does_not_stop_the_undo_to_a_dead_server()
+        {
+            _rig.Settings.DeadServers.Add("192.0.2.1");
+            await _rig.Fix(Dns, Tuning);
+            var tuning = _rig.Saved[1];
+            _rig.Settings.BeforeApply = op => { if (op is SetAutoTuning) throw new SettingChangeException(true, new Exception("x")); };
+            var run = await _rig.Undo();
+            Assert.Equal(new[] { "Dns ChangedUnmeasured", "AutoTuning Failed" }, Show(run));
+            Assert.Equal((false, "normal", true), (_rig.Settings.Dns[Id].V4Manual, _rig.Settings.AutoTuning, run.IsOriginalDnsSilent));
+            Assert.Equal(new[] { tuning }, _rig.Saved);
+        }
+
+        /// <summary>되돌린 뒤 인터넷이 안 되어도, 원래 서버가 답하지 않는 것을 확인하지 못했으면 그 탓으로 돌리지 않는다.</summary>
+        [Theory]
+        [InlineData("server answers")]
+        [InlineData("no server answers")] // 회선이 끊긴 것이다
+        [InlineData("names resolve")]
+        [InlineData("names unknown")]
+        [InlineData("vpn")]
+        [InlineData("another adapter")]
+        [InlineData("probe fails")]
+        [InlineData("no dns undone")]
+        public async Task Cause_is_claimed_only_when_confirmed(string why)
+        {
+            await _rig.Fix(Dns, Tuning);
+            _rig.Settings.DeadServers.Add("192.0.2.1");
+            _rig.Settings.Online = () => _rig.Settings.AutoTuning == "normal";
+            var dns = _rig.Report.Data.Dns;
+            var pc = _rig.Probes.Pc;
+            switch (why)
+            {
+                case "server answers": _rig.Probes.Dns = _ => dns; break;
+                case "no server answers": _rig.Probes.Dns = _ => new DnsMeasure(new DnsServerResult("current", 10, 0, null), dns.Candidates.Select(c => c with { Answered = 0, MedianMs = null }).ToList()); break;
+                case "names resolve": _rig.Probes.Names = _ => true; break;
+                case "names unknown": _rig.Probes.Names = _ => null; break;
+                case "vpn": _rig.Probes.Pc = i => pc(i) with { VpnActive = true }; break;
+                case "another adapter": _rig.Probes.Pc = i => pc(i) with { Adapter = pc(i).Adapter! with { Id = FakeSettings.OtherAdapter } }; break;
+                case "probe fails": _rig.Probes.Dns = _ => throw new InvalidOperationException(); break;
+                case "no dns undone": _rig.Store.Save(_rig.Saved.Where(e => e.Id == Tuning).ToList()); break;
+            }
+            var run = await _rig.Undo();
+            Assert.Equal((true, false), (run.StillOffline, run.IsOriginalDnsSilent));
+            Assert.Equal("disabled", _rig.Settings.AutoTuning);
+            Assert.Empty(_rig.Saved);
+        }
+
+        [Fact]
+        public async Task Offline_after_a_fix_never_names_the_original_server()
+        {
+            _rig.Settings.DeadServers.Add("192.0.2.1");
+            _rig.Settings.DeadServers.UnionWith(new[] { "1.1.1.1", "1.0.0.1" });
+            var run = await _rig.Fix(Dns);
+            Assert.Equal((true, false), (run.StillOffline, run.IsOriginalDnsSilent));
         }
 
         [Fact]

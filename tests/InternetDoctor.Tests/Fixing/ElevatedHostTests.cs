@@ -4,6 +4,7 @@ using System.IO.Pipes;
 using System.Linq;
 using System.Threading.Tasks;
 using InternetDoctor.Fixing;
+using InternetDoctor.Model;
 using InternetDoctor.Probes;
 using Xunit;
 
@@ -133,6 +134,18 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(new[] { Applied(Sharing) }, await Execute(false, Sharing));
             Assert.Equal(0, _s.SharingMode);
             Assert.Equal(0, _s.OnlineChecks);
+        }
+
+        /// <summary>되돌리기는 이 길로 온다. 원래의 DNS 서버가 죽어 있어도 부탁받은 값 그대로 둔다.</summary>
+        [Fact]
+        public async Task Undo_to_a_dead_server_is_kept_when_no_rollback_was_asked()
+        {
+            string adapter = FakeSettings.Adapter, toDhcp = "dnsset|" + adapter + "|dhcp|dhcp";
+            _s.Dns[adapter] = new DnsConfig(new[] { "1.1.1.1" }, new string[0], true, false, false);
+            _s.DeadServers.Add("192.0.2.1");
+            Assert.Equal(new[] { Applied(toDhcp), Applied(Tuning) }, await Execute(false, toDhcp, Tuning));
+            Assert.Equal((false, "disabled"), (_s.Dns[adapter].V4Manual, _s.AutoTuning));
+            Assert.False(await _s.IsOnlineAsync());
         }
 
         /// <summary>되돌리기가 실패했을 때 예외의 Restored는 "바뀐 값 그대로"라는 뜻이므로 처음 값으로 돌아갔다고 보면 안 된다.</summary>

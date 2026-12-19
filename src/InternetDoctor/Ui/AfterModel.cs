@@ -67,8 +67,13 @@ namespace InternetDoctor.Ui
         {
             var items = run.Results.Select(r => new AfterItem(Copy.Subject(r.Id), Copy.UndoWord(r.Outcome), Copy.UndoSentence(r.Outcome, IsReady(r, undo)), IsUndone(r)))
                 .Concat(run.Skipped.Select(s => new AfterItem(Copy.Subject(s.Id), Copy.UndoSkippedWord, Copy.SkippedSentence(s.Check), false))).ToList();
-            // 되돌려도 인터넷이 안 되어 다시 둔 것은 한 번 더 해도 같다
-            int worthRetrying = undo.Ready.Count(e => !run.Results.Any(r => r.Outcome == Outcome.RolledBack && IsOf(r, e)));
+            int worthRetrying = undo.Ready.Count;
+            if (run.StillOffline && run.IsOriginalDnsSilent)
+            {
+                // 인터넷이 안 되는 까닭을 아니, 공유기나 남은 되돌리기가 아니라 다시 검사를 권한다
+                bool isAllUndone = items.All(i => i.IsGood) && !undo.File.Unreadable && !undo.File.Damaged && undo.File.Entries.Count == 0;
+                return new AfterModel(false, Copy.StillOfflineTitle, isAllUndone ? Copy.UndoneServerSilent : Copy.UndonePartlyServerSilent, false, items);
+            }
             if (run.StillOffline)
                 return new AfterModel(false, OfflineTitle(run), undo.File.Unreadable ? Copy.StillOfflineUnreadable
                     : worthRetrying > 0 ? Copy.StillOfflineUndoLeft(worthRetrying) : Copy.StillOfflineRouter, worthRetrying > 0, items);

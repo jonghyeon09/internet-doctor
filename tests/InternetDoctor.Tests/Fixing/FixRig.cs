@@ -50,7 +50,8 @@ namespace InternetDoctor.Tests.Fixing
             }, null, m, new double?[] { 100, 100 }, Now);
             Probes = FakeProbes.From(m, 212.4, 211.6);
             Probes.Pc = _ => m.Pc with { Adapter = m.Pc.Adapter! with { Dns = Settings.Dns[Id] } };
-            Probes.Dns = _ => m.Dns with { Current = new DnsServerResult("current", 10, 10, 12) };
+            Probes.Dns = _ => m.Dns with { Current = Settings.NamesResolve ? new DnsServerResult("current", 10, 10, 12) : new DnsServerResult("current", 10, 0, null) };
+            Probes.Names = _ => Settings.NamesResolve;
             Web = _ => Task.FromResult(!Settings.ProxyEnabled);
         }
 

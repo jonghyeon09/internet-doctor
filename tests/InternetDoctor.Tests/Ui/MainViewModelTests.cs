@@ -606,7 +606,6 @@ namespace InternetDoctor.Tests.Ui
             var failed = new FixResult(ProblemId.Dns, Outcome.Failed, null, null, Target: lan);
             Assert.DoesNotContain("되돌리기", AfterModel.ForUndo(Runs.Of(failed), left).Items.Single().Sentence);
             Assert.Contains("되돌리기", AfterModel.ForUndo(Runs.Of(failed with { Target = wifi }), left).Items.Single().Sentence);
-            Assert.True(AfterModel.ForUndo(Runs.Of(failed with { Outcome = Outcome.RolledBack }), left).IsUndoAdvised); // 와이파이 쪽은 아직 해 볼 만하다
         }
 
         [Fact]
@@ -682,19 +681,26 @@ namespace InternetDoctor.Tests.Ui
         }
 
         [Fact]
-        public void Offline_after_an_undo_that_was_put_back_does_not_advise_the_same_undo()
+        public void Offline_because_the_original_server_is_silent_says_so_without_router_advice()
         {
-            var run = Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.RolledBack)));
-            var after = AfterModel.ForUndo(run, Runs.State(Runs.Undo(ProblemId.Dns)));
-            Assert.False(after.IsUndoAdvised);
-            Assert.DoesNotContain("되돌리기", after.Body);
-            SaysRouterAndScan(after);
+            var run = Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.ChangedUnmeasured), Runs.Item(ProblemId.AutoTuning, Outcome.ChangedUnmeasured))) with { IsOriginalDnsSilent = true };
+            var after = AfterModel.ForUndo(run, Runs.State(Runs.Undo()));
+            Assert.Equal((Copy.StillOfflineTitle, false), (after.Title, after.IsUndoAdvised));
+            foreach (var part in new[] { "모두 바꾸기 전 값으로", "원래 쓰던 주소 서버가 답하지 않", "다시 검사", "다시 고칠 수" }) Assert.Contains(part, after.Body);
+            foreach (var part in new[] { "공유기", "통신사", "되돌리기" }) Assert.DoesNotContain(part, after.Body);
+            Assert.All(after.Items, i => Assert.Equal((Copy.UndoneWord, true), (i.Word, i.IsGood)));
 
-            // 아직 해 보지 않은 것이 남았으면 다시 누를 까닭이 있다
-            after = AfterModel.ForUndo(run, Runs.State(Runs.Undo(ProblemId.Dns, ProblemId.UpdateSharing)));
-            Assert.True(after.IsUndoAdvised);
-            Assert.Contains("1개", after.Body);
-            SaysRouterAndScan(after);
+            // 남은 것이 있으면 모두 돌아갔다고 하지 않는다
+            var failed = run with { Results = new[] { run.Results[0], Runs.Item(ProblemId.AutoTuning, Outcome.Failed) } };
+            foreach (var partly in new[] { AfterModel.ForUndo(failed, Runs.State(Runs.Undo(ProblemId.AutoTuning))), AfterModel.ForUndo(run, Runs.State(Runs.Unreadable)) })
+            {
+                Assert.DoesNotContain("모두", partly.Body);
+                Assert.Contains("원래 쓰던 주소 서버", partly.Body);
+                Assert.DoesNotContain("공유기", partly.Body);
+            }
+
+            // 까닭을 모르면 서버 탓이라고 하지 않는다
+            Assert.DoesNotContain("서버", AfterModel.ForUndo(run with { IsOriginalDnsSilent = false }, Runs.State(Runs.Undo())).Body);
         }
 
         [Fact]
@@ -720,7 +726,7 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public void Every_undo_ends_with_a_next_step()
         {
-            foreach (var outcome in new[] { Outcome.ChangedUnmeasured, Outcome.Failed, Outcome.RolledBack })
+            foreach (var outcome in new[] { Outcome.ChangedUnmeasured, Outcome.Failed })
                 foreach (var file in new[] { Runs.Undo(), Runs.Undo(ProblemId.Dns), Runs.Unreadable })
                     foreach (var ready in new Func<UndoEntry, bool>[] { _ => true, _ => false })
                         foreach (var run in new[] { Runs.Of(Runs.Item(ProblemId.Dns, outcome)), Runs.Offline(Runs.Of(Runs.Item(ProblemId.Dns, outcome))) })
@@ -835,7 +841,7 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public async Task Failed_undo_is_not_called_done()
         {
-            var run = Runs.Of(Runs.Item(ProblemId.Dns, Outcome.RolledBack), Runs.Item(ProblemId.AutoTuning, Outcome.Failed));
+            var run = Runs.Of(Runs.Item(ProblemId.Dns, Outcome.Failed), Runs.Item(ProblemId.AutoTuning, Outcome.Failed));
             var vm = await Undone(run, Runs.Undo(ProblemId.Dns, ProblemId.AutoTuning), Runs.Undo(ProblemId.Dns, ProblemId.AutoTuning));
             Assert.Equal(Copy.UndoIncomplete, vm.After!.Title);
             Assert.All(vm.After.Items, i => Assert.Equal((Copy.UndoFailedWord, false), (i.Word, i.IsGood)));

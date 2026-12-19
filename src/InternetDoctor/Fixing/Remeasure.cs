@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using InternetDoctor.Judging;
@@ -23,6 +24,23 @@ namespace InternetDoctor.Fixing
                 var now = (await probes.MeasureDnsAsync(pc, ct).ConfigureAwait(false)).Current;
                 return (OutcomeJudge.Dns(old, now), Text(now.MedianMs, "ms"), ProblemJudge.IsDead(now));
             }, ct);
+        }
+
+        /// <summary>되돌린 DNS 서버가 답하지 않아서 이름이 풀리지 않는 것을 확인했는지. 예외는 나가지 않는다.
+        /// 다른 DNS 서버는 답해야 한다. 모두 답이 없으면 회선이 끊긴 것일 수 있다.</summary>
+        public static async Task<bool> IsSilentAsync(RestoreDns applied, IProbes probes, CancellationToken ct)
+        {
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                var pc = await probes.ReadPcAsync(ct).ConfigureAwait(false);
+                if (pc.VpnActive || pc.Adapter is not AdapterInfo adapter || adapter.Dns.Encrypted
+                    || !string.Equals(adapter.Id, applied.AdapterId, StringComparison.OrdinalIgnoreCase) || !applied.IsV4StateOf(adapter.Dns)) return false;
+                var dns = await probes.MeasureDnsAsync(pc, ct).ConfigureAwait(false);
+                return ProblemJudge.IsDead(dns.Current) && dns.Candidates.Any(ProblemJudge.Usable)
+                    && await probes.NamesResolveAsync(ct).ConfigureAwait(false) == false;
+            }
+            catch (Exception) { return false; }
         }
 
         /// <summary>검사 때 두 번 재지 못했으면 비교할 수 없으므로 데이터를 쓰지 않는다.</summary>

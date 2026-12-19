@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using InternetDoctor.Fixing;
 using InternetDoctor.Model;
@@ -21,9 +22,15 @@ namespace InternetDoctor.Tests.Fixing
         public bool Ipv6Enabled = true;
         public bool Unreadable;
         public Action<FixOp>? BeforeApply;
-        public Func<bool> Online = () => true;
+        /// <summary>답하지 않는 DNS 서버. 어댑터의 서버가 모두 여기 있으면 진짜처럼 인터넷이 안 된다.</summary>
+        public readonly HashSet<string> DeadServers = new HashSet<string>();
+        public Func<bool> Online;
         public int OnlineChecks;
         public readonly List<FixOp> Applied = new List<FixOp>();
+
+        public FakeSettings() { Online = () => NamesResolve; }
+
+        public bool NamesResolve => !Dns.Values.Any(d => d.V4.Concat(d.V6).All(DeadServers.Contains));
 
         T Read<T>(Func<T> value) => Unreadable ? throw new InvalidOperationException("unreadable") : value();
 
