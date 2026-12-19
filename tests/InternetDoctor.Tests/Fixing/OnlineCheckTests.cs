@@ -35,8 +35,20 @@ namespace InternetDoctor.Tests.Fixing
         }
 
         [Fact]
-        public async Task Cancel_throws() =>
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => OnlineCheck.NamesResolveAsync(new CancellationToken(true), _ => true));
+        public async Task Cancel_in_the_middle_of_a_question_throws_promptly()
+        {
+            using (var asked = new ManualResetEventSlim())
+            using (var gate = new ManualResetEventSlim())
+            using (var cts = new CancellationTokenSource())
+            {
+                var run = OnlineCheck.NamesResolveAsync(cts.Token, _ => { asked.Set(); return gate.Wait(5000); });
+                Assert.True(asked.Wait(5000));
+                cts.Cancel();
+                Assert.Same(run, await Task.WhenAny(run, Task.Delay(2000)));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+                gate.Set();
+            }
+        }
 
         [Fact]
         [Trait("Category", "Live")]

@@ -363,6 +363,25 @@ namespace InternetDoctor.Tests.Scanning
             Assert.Equal(Overall.Problems, (await Run(p)).Overall);
         }
 
+        [Theory, InlineData("Names"), InlineData("Web")]
+        public async Task Cancel_in_the_middle_of_the_proof_stops_promptly(string check)
+        {
+            var cts = new CancellationTokenSource();
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var p = FakeProbes.From(check == "Names" ? DeadDns(false) : DeadProxy(false));
+            p.Gate = (name, ct) =>
+            {
+                if (name != check) return Task.CompletedTask;
+                entered.TrySetResult(true);
+                return Task.Delay(Timeout.Infinite, ct);
+            };
+            var run = Run(p, ct: cts.Token);
+            Assert.Same(entered.Task, await Task.WhenAny(entered.Task, Task.Delay(5000)));
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WithTimeout(run));
+            Assert.Equal(check, p.Calls.Last());
+        }
+
         /// <summary>다시 재니 서버가 멀쩡하면 첫 번의 값이 남지 않는다.</summary>
         [Fact]
         public async Task Proof_of_a_problem_that_went_away_is_dropped()
