@@ -43,5 +43,13 @@ namespace InternetDoctor.Tests.Judging
             Assert.True(Conditions.CauseUnreadable(WithPc(Fakes.HealthyWired(), p => p with { AutoTuning = new AutoTuningInfo("unknown", false) })));
             Assert.True(Conditions.CauseUnreadable(WithPc(Fakes.HealthyWired(), p => p with { Sharing = new UpdateSharing(null, null, false) })));
         }
+
+        [Fact]
+        public void Wifi_weak_requires_the_active_adapter_to_be_wifi()
+        {
+            var cabled = WithPc(Fakes.HealthyWired(), p => p with { Wifi = new WifiInfo(10, true, false) });
+            Assert.False(Conditions.WifiWeak(cabled, true));
+            Assert.True(Conditions.WifiWeak(WithPc(Fakes.HealthyWifi(), p => p with { Wifi = new WifiInfo(10, true, false) }), false));
+        }
     }
 }

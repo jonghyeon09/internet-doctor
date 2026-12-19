@@ -266,5 +266,84 @@ namespace InternetDoctor.Tests.Judging
             Assert.Equal(ids.OrderBy(x => x).ToList(), ids);
             Assert.True(ids.Count >= 3);
         }
+
+        // ---- round 1 review ----
+        static Measurements DeadDnsM(Measurements m) =>
+            Dns(m, R("current", 10, 0, null), R("cloudflare", 10, 10, 12));
+        static Measurements SlowDnsM(Measurements m) =>
+            Dns(m, R("current", 10, 10, 90), R("cloudflare", 10, 10, 12));
+
+        [Fact] public void Dead_dns_under_vpn_is_not_reported_and_not_offline()
+        {
+            var m = Pc(DeadDnsM(Fakes.HealthyWired()), p => p with { VpnActive = true });
+            Assert.False(Has(m, ProblemId.Dns));
+            var r = ReportJudge.Build(m, System.DateTime.Now);
+            Assert.Equal(Overall.Healthy, r.Overall);
+            Assert.False(ReportJudge.BlockedByPcSettings(r));
+        }
+
+        [Fact] public void Dead_dns_with_encrypted_dns_is_not_reported_and_not_offline()
+        {
+            var m = SetDnsCfg(DeadDnsM(Fakes.HealthyWired()), d => d with { Encrypted = true });
+            Assert.False(Has(m, ProblemId.Dns));
+            var r = ReportJudge.Build(m, System.DateTime.Now);
+            Assert.Equal(Overall.Healthy, r.Overall);
+            Assert.False(ReportJudge.BlockedByPcSettings(r));
+        }
+
+        [Fact] public void Slow_dns_under_vpn_or_encrypted_stays_guide_only()
+        {
+            var vpn = Find(Pc(SlowDnsM(Fakes.HealthyWired()), p => p with { VpnActive = true }), ProblemId.Dns)!;
+            var enc = Find(SetDnsCfg(SlowDnsM(Fakes.HealthyWired()), d => d with { Encrypted = true }), ProblemId.Dns)!;
+            Assert.False(vpn.CanFix);
+            Assert.False(enc.CanFix);
+        }
+
+        [Fact] public void Weak_wifi_radio_on_cabled_pc_is_no_wifi_problem()
+        {
+            var m = Pc(Fakes.HealthyWired(), p => p with { Wifi = new WifiInfo(10, true, false) });
+            Assert.False(Has(m, ProblemId.Wifi));
+        }
+
+        [Fact] public void Vpn_with_all_sites_failed_is_not_a_vpn_problem_by_sites() =>
+            Assert.False(Has(Vpn(200, null, null, null, null), ProblemId.Vpn));
+
+        [Fact] public void Vpn_with_all_sites_failed_but_slow_download_is_still_a_problem() =>
+            Assert.True(Has(Vpn(5, null, null, null, null), ProblemId.Vpn));
+
+        [Fact] public void RouterIsp_slow_alone_gives_SlowSegment()
+        {
+            var m = Fakes.HealthyWired();
+            m = m with { Path = m.Path with { IspHop = new PingStats(Thresholds.PingCount, Thresholds.PingCount, 50) } };
+            var seg = SegmentJudge.Judge(m).Status;
+            Assert.Equal(SegmentStatus.Normal, seg[Segment.PcRouter]);
+            Assert.Equal(SegmentStatus.Slow, seg[Segment.RouterIsp]);
+            Assert.True(Has(m, ProblemId.SlowSegment));
+        }
+
+        [Fact] public void Managed_pc_with_dead_proxy_stays_offline_without_fix()
+        {
+            var m = Pc(Fakes.HealthyWired(), p => p with { IsManaged = true, Proxy = new ProxyInfo(true, "x", false, false) });
+            Assert.False(Find(m, ProblemId.Proxy)!.CanFix);
+            Assert.Equal(Overall.Offline, ReportJudge.Build(m, System.DateTime.Now).Overall);
+        }
+
+        [Fact] public void Vpn_problem_present_even_when_segments_are_unknown()
+        {
+            var m = Vpn(5, 20, 20, 20, 20);
+            var r = ReportJudge.Build(m, System.DateTime.Now);
+            Assert.DoesNotContain(SegmentStatus.Slow, r.Segments.Values);
+            Assert.Contains(r.Problems, p => p.Id == ProblemId.Vpn);
+        }
+
+        [Fact] public void Ipv6_only_manual_dns_counts_as_manual()
+        {
+            var slow = SetDnsCfg(SlowDnsM(Fakes.HealthyWired()), d => d with { V6Manual = true });
+            Assert.False(Find(slow, ProblemId.Dns)!.CanFix);
+            var dead = SetDnsCfg(DeadDnsM(Fakes.HealthyWired()), d => d with { V6Manual = true });
+            var p = Find(dead, ProblemId.Dns)!;
+            Assert.True(p.CanFix);
+            Assert.False(p.CheckedByDefault);
+        }
     }
 }

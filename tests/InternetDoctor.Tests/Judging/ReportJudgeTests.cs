@@ -150,5 +150,32 @@ namespace InternetDoctor.Tests.Judging
             Assert.Empty(once.Problems);
             Assert.Equal(Overall.Healthy, once.Overall);
         }
+
+        // ---- round 1 review ----
+        static Measurements GatewayDead(Measurements m, bool online) =>
+            m with { Path = m.Path with { Online = online, Gateway = new PingStats(50, 0, null) } };
+
+        [Fact] public void Confirm_second_only_slow_depends_on_first_status()
+        {
+            var m = Fakes.HealthyWired();
+            var slow = B(SlowGateway(m), T2);
+            // first Unknown: gateway silent but online -> PcRouter Unknown
+            var unknownFirst = B(GatewayDead(m, true));
+            Assert.Equal(SegmentStatus.Unknown, unknownFirst.Segments[Segment.PcRouter]);
+            Assert.Equal(SegmentStatus.Unknown, ReportJudge.Confirm(unknownFirst, slow, true).Segments[Segment.PcRouter]);
+            // first Broken
+            var brokenFirst = B(GatewayDead(m, false));
+            Assert.Equal(SegmentStatus.Broken, brokenFirst.Segments[Segment.PcRouter]);
+            Assert.Equal(SegmentStatus.Unknown, ReportJudge.Confirm(brokenFirst, slow, true).Segments[Segment.PcRouter]);
+            // first Normal
+            Assert.Equal(SegmentStatus.Normal, ReportJudge.Confirm(B(m), slow, true).Segments[Segment.PcRouter]);
+        }
+
+        [Fact] public void Confirm_with_remeasured_true_and_null_second_download_adds_nothing()
+        {
+            var a = B(Fakes.HealthyWired());
+            var b = B(Fakes.HealthyWired() with { DownloadMbps = null }, T2);
+            Assert.Equal(new double?[] { 200 }, ReportJudge.Confirm(a, b, true).Downloads);
+        }
     }
 }

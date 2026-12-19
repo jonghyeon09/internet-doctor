@@ -23,8 +23,11 @@ namespace InternetDoctor.Judging
             {
                 var a = first.Segments[s];
                 var b = second.Segments[s];
-                // 두 번 모두 느릴 때만 느림. 두 번째만 느리면 확정할 수 없으므로 정상으로 본다.
-                segments[s] = b == SegmentStatus.Slow && a != SegmentStatus.Slow ? SegmentStatus.Normal : b;
+                // 두 번 모두 느릴 때만 느림. 두 번째만 느리면 확정할 수 없다.
+                // 첫 검사가 정상이었을 때만 정상. 알 수 없음이나 끊김이었으면 판단할 수 없으므로 알 수 없음.
+                segments[s] = b == SegmentStatus.Slow && a != SegmentStatus.Slow
+                    ? (a == SegmentStatus.Normal ? SegmentStatus.Normal : SegmentStatus.Unknown)
+                    : b;
             }
 
             var seenFirst = new HashSet<ProblemId>(first.Problems.Select(p => p.Id));

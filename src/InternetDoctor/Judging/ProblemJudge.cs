@@ -46,6 +46,8 @@ namespace InternetDoctor.Judging
             if (best == null) return null;
 
             bool dead = IsDead(cur);
+            // VPN이나 암호화 DNS에서는 일반 UDP 질문이 막힐 수 있어 무응답이 DNS가 죽었다는 증거가 아니다.
+            if (dead && (m.Pc.VpnActive || m.Pc.Adapter?.Dns.Encrypted == true)) return null;
             bool slow = !dead && cur.MedianMs is double now && now > Thresholds.DnsMs
                 && best.MedianMs!.Value <= now * Thresholds.DnsRatio
                 && now - best.MedianMs.Value >= Thresholds.DnsGainMs;
@@ -88,8 +90,10 @@ namespace InternetDoctor.Judging
         {
             if (!Conditions.VpnActive(m)) return false;
             bool downloadLow = m.DownloadMbps is double d && d < Thresholds.MinDownloadMbps;
-            int slowSites = (m.Sites ?? new List<SiteMeasure>())
-                .Count(x => x.ConnectMs == null || x.ConnectMs > Thresholds.SiteMs);
+            var sites = m.Sites ?? new List<SiteMeasure>();
+            // 사이트가 전부 실패하면 VPN 때문인지 연결 자체가 안 되는지 알 수 없으므로 근거로 쓰지 않는다.
+            bool allFailed = sites.All(x => x.ConnectMs == null);
+            int slowSites = allFailed ? 0 : sites.Count(x => x.ConnectMs == null || x.ConnectMs > Thresholds.SiteMs);
             return downloadLow || slowSites >= Thresholds.SlowSiteCount;
         }
 

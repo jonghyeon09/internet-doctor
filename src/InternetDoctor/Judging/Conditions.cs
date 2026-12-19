@@ -24,6 +24,8 @@ namespace InternetDoctor.Judging
         /// <param name="pcRouterSlow">PC-공유기 구간이 느린지(2.4GHz 판단에 쓴다).</param>
         public static bool WifiWeak(Measurements m, bool pcRouterSlow)
         {
+            // 유선으로 쓰는 PC의 무선 장치 신호는 지금 연결과 상관없다.
+            if (m.Pc.Adapter?.IsWifi != true) return false;
             var w = m.Pc.Wifi;
             if (w == null) return false;
             if (w.SignalPercent is int s && s < Thresholds.WifiSignal) return true;
