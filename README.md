@@ -2,6 +2,8 @@
 
 윈도우 PC에서 인터넷이 **어디에서 느린지** 찾아 주고, PC 설정 때문이면 사용자가 고른 것만 고치고 되돌려 주는 프로그램입니다. 네트워크를 잘 모르는 친구가 혼자 쓸 수 있게 만들었고, 설치 없이 exe 파일 하나로 실행됩니다.
 
+**[다운로드와 사용 안내](https://jonghyeon09.github.io/internet-doctor/)**
+
 C#, WPF, .NET Framework 4.8 · 윈도우 10 1903 이후(x64), 윈도우 11
 
 > **지금 상태:** 자동 테스트와 정상 PC에서의 검사는 확인했습니다. 실제 설정을 고치고 되돌리는 동작은 아직 가상 PC에서 확인하지 않았습니다. 남은 항목은 [확인표](docs/acceptance.md)에 있습니다.
@@ -71,4 +73,4 @@ dotnet build src\InternetDoctor -c Debug
 - [설계서](docs/superpowers/specs/2026-12-19-internet-doctor-design.md): 목적, 검사 항목과 기준, 화면
 - [결정 기록](docs/decisions.md): 만들면서 정한 것과 알고 있는 문제
 - [확인표](docs/acceptance.md): 실제 PC와 가상 PC에서 확인할 것
-- [친구용 안내문](docs/friends-guide.md): exe와 함께 전하는 사용 안내
+- [다운로드 페이지](https://jonghyeon09.github.io/internet-doctor/): 친구에게 알려 주는 다운로드와 사용 안내. 원본은 [site/index.html](site/index.html)
