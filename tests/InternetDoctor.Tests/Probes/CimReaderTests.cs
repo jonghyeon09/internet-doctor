@@ -11,7 +11,7 @@ namespace InternetDoctor.Tests.Probes
         [InlineData(1, 254, "highlyrestricted", false)]
         [InlineData(2, 254, "restricted", false)]
         [InlineData(3, 254, "normal", false)]
-        [InlineData(4, 254, "normal", false)] // experimental: 제한이 아니다
+        [InlineData(4, 254, "experimental", false)]
         [InlineData(77, 254, "unknown", false)]
         [InlineData(3, 0, "disabled", true)]
         [InlineData(0, 3, "normal", true)]

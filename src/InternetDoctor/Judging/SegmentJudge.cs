@@ -10,12 +10,12 @@ namespace InternetDoctor.Judging
     {
         public static SegmentResult Judge(Measurements m)
         {
+            // 어댑터나 게이트웨이를 찾지 못했어도 인터넷이 되면 끊긴 것이 아니다. 게이트웨이가 답하지 않는 것처럼 본다.
+            if (string.IsNullOrEmpty(m.Pc.Adapter?.Gateway))
+                m = m with { Path = m.Path with { Gateway = new PingStats(0, 0, null) } };
             var path = m.Path;
-            var gateway = m.Pc.Adapter?.Gateway;
             bool gatewayReplies = path.Gateway.Received > 0;
 
-            if (m.Pc.Adapter == null || string.IsNullOrEmpty(gateway))
-                return Result(SegmentStatus.Broken, SegmentStatus.Unknown, SegmentStatus.Unknown);
             if (!path.Online)
             {
                 return gatewayReplies

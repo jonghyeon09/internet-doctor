@@ -51,5 +51,14 @@ namespace InternetDoctor.Tests.Judging
             Assert.False(Conditions.WifiWeak(cabled, true));
             Assert.True(Conditions.WifiWeak(WithPc(Fakes.HealthyWifi(), p => p with { Wifi = new WifiInfo(10, true, false) }), false));
         }
+
+        [Fact]
+        public void Unreadable_usage_is_not_a_cause_but_is_unreadable()
+        {
+            var m = WithPc(Fakes.HealthyWired(), p => p with { UsageMbps = null });
+            Assert.False(Conditions.AppUsageHigh(m));
+            Assert.False(Conditions.AnyOtherCause(m, false));
+            Assert.True(Conditions.CauseUnreadable(m));
+        }
     }
 }

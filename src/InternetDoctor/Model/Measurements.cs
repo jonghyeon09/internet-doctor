@@ -23,14 +23,16 @@ namespace InternetDoctor.Model
     internal sealed record DnsConfig(IReadOnlyList<string> V4, IReadOnlyList<string> V6, bool V4Manual, bool V6Manual, bool Encrypted);
     internal sealed record AdapterInfo(string Id, string Description, bool IsWifi, double LinkMbps, bool SupportsGigabit, string? Gateway, DnsConfig Dns);
     internal sealed record ProxyInfo(bool Enabled, string Server, bool? Reachable, bool ByPolicy);
-    /// <summary>Level: "disabled" "highlyrestricted" "restricted" "normal" "unknown"</summary>
+    /// <summary>Level: "disabled" "highlyrestricted" "restricted" "normal" "experimental" "unknown"</summary>
     internal sealed record AutoTuningInfo(string Level, bool ByPolicy);
     internal sealed record UpdateSharing(double? UploadMbps, int? Mode, bool ByPolicy);
     internal sealed record WifiInfo(int? SignalPercent, bool? Is24GHz, bool AccessDenied);
 
+    /// <summary>UsageMbps가 null이면 읽지 못한 것이다. IsLaptop, IsManaged, IsMetered와 각 ByPolicy, DNS의 Manual·Encrypted는
+    /// 읽지 못했을 때 true다(모르는 설정을 함부로 고치지 않는 쪽).</summary>
     internal sealed record PcState(
         AdapterInfo? Adapter, bool IsLaptop, bool IsManaged, bool IsMetered, bool VpnActive,
-        ProxyInfo Proxy, AutoTuningInfo AutoTuning, UpdateSharing Sharing, double UsageMbps, WifiInfo? Wifi);
+        ProxyInfo Proxy, AutoTuningInfo AutoTuning, UpdateSharing Sharing, double? UsageMbps, WifiInfo? Wifi);
 
     internal sealed record PathMeasure(PingStats Gateway, PingStats? IspHop, bool HopsAmbiguous, PingStats Anchor, bool Online);
     /// <summary>Key: "current" "cloudflare" "google" "kt"</summary>

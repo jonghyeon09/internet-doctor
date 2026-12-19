@@ -7,6 +7,14 @@ using InternetDoctor.Model;
 
 namespace InternetDoctor.Probes
 {
+    /// <summary>같은 파일 이름(FileId)의 행이 몇 개인지와, 그 행들이 지금까지 다른 PC에 보낸 바이트의 합.</summary>
+    internal readonly struct PeerUpload
+    {
+        public PeerUpload(int rows, ulong bytes) { Rows = rows; Bytes = bytes; }
+        public int Rows { get; }
+        public ulong Bytes { get; }
+    }
+
     /// <summary>CIM 조회만 한다. 실패는 예외로 알리고, 모름 값으로 바꾸는 일은 부르는 쪽이 한다.</summary>
     internal static class CimReader
     {
@@ -35,7 +43,7 @@ namespace InternetDoctor.Probes
                 case 1: return "highlyrestricted";
                 case 2: return "restricted";
                 case 3: return "normal";
-                case 4: return "normal"; // experimental은 normal보다 넓게 여는 값이라 제한이 아니다
+                case 4: return "experimental"; // normal보다 넓게 여는 값이라 제한이 아니다
                 default: return "unknown";
             }
         }
@@ -43,11 +51,11 @@ namespace InternetDoctor.Probes
         public static int? SharingMode() =>
             Query<int?>(DeliveryOptimization, "SELECT * FROM MSFT_DeliveryOptimizationConfig", o => ToInt(o["DownloadMode"])).First();
 
-        /// <summary>파일마다 지금까지 다른 PC에 보낸 바이트.</summary>
-        public static IReadOnlyDictionary<string, ulong> PeerUploadBytes() =>
+        /// <summary>FileId는 겹칠 수 있어 행 수도 함께 준다.</summary>
+        public static IReadOnlyDictionary<string, PeerUpload> PeerUploads() =>
             Query(DeliveryOptimization, "SELECT * FROM MSFT_DeliveryOptimizationFile", o => (Id: (string)o["FileId"], Bytes: SumPeerBytes(o)))
                 .GroupBy(f => f.Id)
-                .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum, f) => sum + f.Bytes));
+                .ToDictionary(g => g.Key, g => new PeerUpload(g.Count(), g.Aggregate(0UL, (sum, f) => sum + f.Bytes)));
 
         static ulong SumPeerBytes(ManagementBaseObject file)
         {

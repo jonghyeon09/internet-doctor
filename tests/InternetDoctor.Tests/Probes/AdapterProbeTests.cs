@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Net;
+using InternetDoctor.Model;
 using InternetDoctor.Probes;
 using Xunit;
 
@@ -22,7 +23,41 @@ namespace InternetDoctor.Tests.Probes
         [Fact] public void Hyper_v_switch_is_not_a_vpn() => Assert.Equal(("{hv}", false), Pick(HyperV, Ethernet(1), HyperV));
         [Fact] public void Behind_a_vpn_uses_the_physical_adapter() => Assert.Equal(("{eth1}", true), Pick(Warp, Warp, HyperV, Ethernet(1)));
         [Fact] public void Behind_a_vpn_prefers_the_lowest_metric() => Assert.Equal(("{eth2}", true), Pick(Warp, Warp, Ethernet(1, 50), Ethernet(2, 25)));
-        [Fact] public void Vpn_without_a_physical_adapter() => Assert.Equal(((string?)null, true), Pick(Warp, Warp, HyperV));
+        [Fact] public void Behind_a_vpn_falls_back_to_the_hyper_v_switch() => Assert.Equal(("{hv}", true), Pick(Warp, Warp, Team(4, 1), Ethernet(1, gateway: null), HyperV));
+        [Fact] public void Behind_a_vpn_falls_back_to_another_adapter_last() => Assert.Equal(("{team}", true), Pick(Warp, Warp, Ethernet(1, gateway: null), Team(4, 50)));
+        [Fact] public void Behind_a_vpn_never_picks_another_vpn() => Assert.Equal(((string?)null, true), Pick(Warp, Warp, Warp with { Index = 10, Gateway = "192.0.2.1" }));
+        [Fact] public void Team_is_not_a_vpn() => Assert.Equal(("{team}", false), Pick(Team(4, 50), Team(4, 50), Ethernet(1, gateway: null)));
+        [Fact] public void Pppoe_is_the_active_adapter() => Assert.Equal(("{ppp}", false), Pick(Ppp("PPPoE"), Ppp("PPPoE"), Ethernet(1, gateway: null)));
+        [Fact] public void Other_ppp_is_a_vpn() => Assert.Equal(("{eth1}", true), Pick(Ppp("vpn"), Ppp("vpn"), Ethernet(1)));
+
+        static Nic Team(int index, uint metric) => new Nic(index, "{team}", "Microsoft Network Adapter Multiplexor Driver", 6, false, 2_000_000_000, true, "192.0.2.1", metric);
+        static Nic Ppp(string device) => new Nic(30, "{ppp}", "내 연결", 23, false, 0, true, null, 1, device);
+        static readonly Nic Wifi = new Nic(3, "{wifi}", "Intel Wi-Fi 6", 71, true, 400_000_000, true, null, 30);
+
+        static (bool Wifi, double Mbps, string? Link) Link(Nic active, params Nic[] all)
+        {
+            var c = AdapterProbe.Describe(active, all, new DnsConfig(new string[0], new string[0], false, false, false), false);
+            Assert.Equal(active.Id, c.Adapter!.Id);
+            Assert.Equal(active.Gateway, c.Adapter.Gateway);
+            Assert.Equal(active.Index, c.Index);
+            return (c.Adapter.IsWifi, c.Adapter.LinkMbps, c.LinkId);
+        }
+
+        [Fact]
+        public void Hyper_v_switch_reports_the_only_real_link()
+        {
+            Assert.Equal((false, 1000, "{eth1}"), Link(HyperV, HyperV, Ethernet(1, gateway: null), Ethernet(2, up: false)));
+            Assert.Equal((true, 400, "{wifi}"), Link(HyperV, HyperV, Wifi));
+        }
+
+        [Fact]
+        public void Hyper_v_switch_with_an_unclear_link_is_unknown()
+        {
+            Assert.Equal((false, 0, null), Link(HyperV, HyperV, Ethernet(1), Wifi));
+            Assert.Equal((false, 0, null), Link(HyperV, HyperV));
+        }
+
+        [Fact] public void Other_adapters_report_their_own_link() => Assert.Equal((false, 1000, "{eth1}"), Link(Ethernet(1), Ethernet(1), Wifi));
         [Fact] public void Vpn_is_seen_even_when_it_is_not_listed() => Assert.Equal(("{eth1}", true), Pick(Warp, Ethernet(1)));
         [Fact] public void Without_a_route_uses_the_physical_adapter_with_a_gateway() => Assert.Equal(("{eth3}", false), Pick(null, Ethernet(1, gateway: null), Ethernet(2, up: false), Warp, Ethernet(3)));
         [Fact] public void Without_a_route_or_gateway_there_is_no_adapter() => Assert.Equal(((string?)null, false), Pick(null, Ethernet(1, gateway: null), HyperV));
@@ -32,14 +67,14 @@ namespace InternetDoctor.Tests.Probes
             Assert.Equal(("{eth1}", false), Pick(new Nic(1, "{lo}", "Software Loopback Interface 1", 24, false, 0, true, null, 0), Ethernet(1)));
 
         [Fact]
-        public void Dns_drops_windows_default_ipv6_servers_and_zone_ids()
+        public void Dns_drops_windows_default_ipv6_servers_and_keeps_zone_ids()
         {
             var (v4, v6) = AdapterProbe.SplitDns(new[]
             {
                 "192.0.2.53", "fec0:0:0:ffff::1%1", "fec0:0:0:ffff::2", "fec0:0:0:ffff::3%1", "fe80::1%12", "2001:db8::53", "192.0.2.53",
             }.Select(IPAddress.Parse));
             Assert.Equal(new[] { "192.0.2.53" }, v4);
-            Assert.Equal(new[] { "fe80::1", "2001:db8::53" }, v6);
+            Assert.Equal(new[] { "fe80::1%12", "2001:db8::53" }, v6);
         }
 
         [Theory]
@@ -50,5 +85,7 @@ namespace InternetDoctor.Tests.Probes
         public void Link_speed(ulong bits, double mbps) => Assert.Equal(mbps, AdapterProbe.LinkMbps(bits));
 
         [Fact] public void Native_row_has_the_documented_size() => Assert.Equal(1352, AdapterProbe.RowSize);
+
+        [Fact] public void Ras_layout_is_packed_to_four_bytes() => Assert.Equal((1388, 526), RasReader.Layout);
     }
 }

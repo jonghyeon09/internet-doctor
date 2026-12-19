@@ -10,19 +10,20 @@ using Microsoft.Win32;
 
 namespace InternetDoctor.Probes
 {
-    /// <summary>Adapter의 SupportsGigabit은 여기서 읽지 않는다(항상 false). Index는 Adapter의 인터페이스 번호다.</summary>
-    internal sealed record AdapterChoice(AdapterInfo? Adapter, int Index, bool VpnActive)
+    /// <summary>Adapter의 SupportsGigabit은 여기서 읽지 않는다(항상 false). Index는 Adapter의 인터페이스 번호다.
+    /// LinkId는 실제 선이나 무선에 연결된 어댑터의 Id이고, 알 수 없으면 null이다.</summary>
+    internal sealed record AdapterChoice(AdapterInfo? Adapter, int Index, bool VpnActive, string? LinkId)
     {
-        public static readonly AdapterChoice None = new AdapterChoice(null, 0, false);
+        public static readonly AdapterChoice None = new AdapterChoice(null, 0, false, null);
     }
 
     internal sealed record Nic(int Index, string Id, string Description, int Type, bool IsHardware, ulong ReceiveBitsPerSecond,
-        bool IsUp, string? Gateway, uint Metric);
+        bool IsUp, string? Gateway, uint Metric, string? RasDeviceType = null);
 
     /// <summary>지금 쓰는 어댑터와 그 DNS 설정을 읽는다.</summary>
     internal static class AdapterProbe
     {
-        const int LoopbackType = 24, WifiType = 71;
+        const int LoopbackType = 24, WifiType = 71, PppType = 23;
         const uint AnchorAddress = 0x01010101; // 1.1.1.1
         const string Services = @"SYSTEM\CurrentControlSet\Services\";
 
@@ -39,26 +40,45 @@ namespace InternetDoctor.Probes
                 .Where(x => x.Nic != null).ToList();
 
             var (nic, vpn) = Choose(best, found.Select(x => x.Nic!).ToList());
-            if (nic == null) return new AdapterChoice(null, 0, vpn);
+            if (nic == null) return new AdapterChoice(null, 0, vpn, null);
             var dns = ReadDns(nic.Id, found.First(x => x.Nic == nic).System);
-            return new AdapterChoice(
-                new AdapterInfo(nic.Id, nic.Description, nic.Type == WifiType, LinkMbps(nic.ReceiveBitsPerSecond), false, nic.Gateway, dns),
-                nic.Index, vpn);
+            return Describe(nic, found.Select(x => x.Nic!).ToList(), dns, vpn);
         }
 
-        /// <summary>최적 경로의 어댑터를 쓴다. 그것이 VPN이거나 경로가 없으면 게이트웨이가 있는 물리 어댑터를 쓴다.</summary>
+        internal static AdapterChoice Describe(Nic nic, IReadOnlyList<Nic> nics, DnsConfig dns, bool vpn)
+        {
+            // 가상 스위치의 속도는 실제 선의 속도가 아니다. 켜져 있는 하드웨어가 하나뿐일 때만 그것이 실제 연결이라고 본다.
+            Nic? link = nic;
+            if (IsHyperVSwitch(nic))
+            {
+                var hardware = nics.Where(n => n.IsUp && n.IsHardware).ToList();
+                link = hardware.Count == 1 ? hardware[0] : null;
+            }
+            return new AdapterChoice(
+                new AdapterInfo(nic.Id, nic.Description, link?.Type == WifiType, link == null ? 0 : LinkMbps(link.ReceiveBitsPerSecond), false, nic.Gateway, dns),
+                nic.Index, vpn, link?.Id);
+        }
+
+        /// <summary>최적 경로의 어댑터를 쓴다. 경로가 없으면 게이트웨이가 있는 물리 어댑터를 쓴다. 최적 경로가 VPN이면
+        /// 게이트웨이가 있는 물리 어댑터, Hyper-V 가상 스위치, VPN이 아닌 다른 어댑터 순서로 고른다.</summary>
         internal static (Nic? Adapter, bool Vpn) Choose(Nic? best, IReadOnlyList<Nic> nics)
         {
-            bool vpn = false;
+            var withGateway = nics.Where(n => n.IsUp && n.Gateway != null).OrderBy(n => n.Metric).ToList();
+            var physical = withGateway.FirstOrDefault(n => n.IsHardware && !IsVpn(n));
             if (best != null && best.Type != LoopbackType)
             {
-                vpn = PcStateProbe.IsVpn(best.Type, best.IsHardware, best.Description);
-                var active = vpn ? null : nics.FirstOrDefault(n => n.Index == best.Index && n.IsUp);
+                if (IsVpn(best))
+                    return (physical ?? withGateway.FirstOrDefault(IsHyperVSwitch) ?? withGateway.FirstOrDefault(n => !IsVpn(n)), true);
+                var active = nics.FirstOrDefault(n => n.Index == best.Index && n.IsUp);
                 if (active != null) return (active, false);
             }
-            var physical = nics.Where(n => n.IsUp && n.IsHardware && n.Gateway != null).OrderBy(n => n.Metric).FirstOrDefault();
-            return (physical, vpn);
+            return (physical, false);
         }
+
+        static bool IsVpn(Nic n) => PcStateProbe.IsVpn(n.Type, n.IsHardware, n.Description, n.RasDeviceType);
+
+        static bool IsHyperVSwitch(Nic n) =>
+            !n.IsHardware && n.Description.StartsWith(PcStateProbe.HyperVSwitch, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>모르는 속도(모든 비트가 1)는 0이다.</summary>
         internal static double LinkMbps(ulong bitsPerSecond) => bitsPerSecond == ulong.MaxValue ? 0 : bitsPerSecond / 1_000_000.0;
@@ -80,8 +100,10 @@ namespace InternetDoctor.Probes
         static Nic ReadNic(NetworkInterface n, IReadOnlyDictionary<int, uint> metrics)
         {
             var guid = new Guid(n.Id);
-            Check(ConvertInterfaceGuidToLuid(ref guid, out ulong luid));
-            var row = ReadRow(new IfRow { InterfaceLuid = luid });
+            // PPP 연결은 GUID로 찾지 못할 수 있어 그때는 번호로 읽는다
+            var row = ReadRow(ConvertInterfaceGuidToLuid(ref guid, out ulong luid) == 0
+                ? new IfRow { InterfaceLuid = luid }
+                : new IfRow { InterfaceIndex = (uint)n.GetIPProperties().GetIPv4Properties().Index });
             var gateway = n.GetIPProperties().GatewayAddresses.Select(g => g.Address)
                 .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any));
             uint metric = metrics.TryGetValue((int)row.InterfaceIndex, out uint m) ? m : uint.MaxValue;
@@ -89,23 +111,24 @@ namespace InternetDoctor.Probes
         }
 
         static Nic ToNic(IfRow row, string id, bool up, string? gateway, uint metric) =>
-            new Nic((int)row.InterfaceIndex, id, row.Description, (int)row.Type, (row.Flags & 1) != 0, row.ReceiveLinkSpeed, up, gateway, metric);
+            new Nic((int)row.InterfaceIndex, id, row.Description, (int)row.Type, (row.Flags & 1) != 0, row.ReceiveLinkSpeed, up, gateway, metric,
+                row.Type == PppType ? SafeRead.Value(() => RasReader.DeviceType(row.Alias, row.Description), null) : null);
 
         static DnsConfig ReadDns(string id, NetworkInterface nic)
         {
             var (v4, v6) = SafeRead.Value(() => SplitDns(nic.GetIPProperties().DnsAddresses), (new string[0], new string[0]));
+            // 키가 없으면 false다. 읽지 못했으면 사용자가 정한 것일 수 있다고 본다.
             return new DnsConfig(v4, v6,
-                SafeRead.Value(() => HasNameServer("Tcpip", id), false),
-                SafeRead.Value(() => HasNameServer("Tcpip6", id), false),
-                SafeRead.Value(() => HasEncryptedDns(id), false));
+                SafeRead.Value(() => HasNameServer("Tcpip", id), true),
+                SafeRead.Value(() => HasNameServer("Tcpip6", id), true),
+                SafeRead.Value(() => HasEncryptedDns(id), true));
         }
 
-        /// <summary>윈도우 기본 IPv6 DNS(fec0…)는 빼고, 링크 로컬 주소의 영역 번호(%12)는 떼어 비교할 수 있게 한다.</summary>
+        /// <summary>윈도우 기본 IPv6 DNS(fec0…)는 뺀다. 링크 로컬 주소(fe80::1%12)는 영역 번호가 있어야 물어볼 수 있으므로 그대로 둔다.</summary>
         internal static (string[] V4, string[] V6) SplitDns(IEnumerable<IPAddress> addresses)
         {
-            var plain = addresses.Select(a => new IPAddress(a.GetAddressBytes()))
-                .Where(a => !WindowsDefaultV6Dns.Contains(a)).Distinct().ToList();
-            string[] Of(AddressFamily family) => plain.Where(a => a.AddressFamily == family).Select(a => a.ToString()).ToArray();
+            var servers = addresses.Where(a => !WindowsDefaultV6Dns.Contains(new IPAddress(a.GetAddressBytes()))).Distinct().ToList();
+            string[] Of(AddressFamily family) => servers.Where(a => a.AddressFamily == family).Select(a => a.ToString()).ToArray();
             return (Of(AddressFamily.InterNetwork), Of(AddressFamily.InterNetworkV6));
         }
 

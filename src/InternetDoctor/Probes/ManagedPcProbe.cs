@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace InternetDoctor.Probes
@@ -9,29 +10,53 @@ namespace InternetDoctor.Probes
         const int SetupDomainName = 3; // NETSETUP_JOIN_STATUS.NetSetupDomainName
         const int DeviceJoin = 1;      // DSREG_JOIN_TYPE.DSREG_DEVICE_JOIN
 
-        public static bool IsManaged() =>
-            SafeRead.Value(IsDomainJoined, false) || SafeRead.Value(IsDeviceJoined, false) || SafeRead.Value(IsMdmRegistered, false);
+        /// <summary>서로 독립된 확인. 하나라도 true면 관리 PC다.</summary>
+        public static readonly IReadOnlyList<Func<bool>> Checks = new Func<bool>[] { IsDomainJoined, IsDeviceJoined, IsMdmRegistered };
 
-        internal static bool IsDomainJoined()
+        /// <summary>그 기능이 없는 윈도우면 false. 그 밖의 실패는 그대로 던진다.</summary>
+        internal static bool IfSupported(Func<bool> check)
         {
-            var name = IntPtr.Zero;
-            try { return NetGetJoinInformation(null, out name, out int status) == 0 && status == SetupDomainName; }
-            finally { if (name != IntPtr.Zero) NetApiBufferFree(name); }
+            try { return check(); }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
         }
 
-        internal static bool IsDeviceJoined()
+        static void Require(bool succeeded, int code)
+        {
+            if (!succeeded) throw new InvalidOperationException("join state unreadable: 0x" + code.ToString("X8"));
+        }
+
+        internal static bool IsDomainJoined() => IfSupported(() =>
+        {
+            var name = IntPtr.Zero;
+            try
+            {
+                int error = NetGetJoinInformation(null, out name, out int status);
+                Require(error == 0, error);
+                return status == SetupDomainName;
+            }
+            finally { if (name != IntPtr.Zero) NetApiBufferFree(name); }
+        });
+
+        internal static bool IsDeviceJoined() => IfSupported(() =>
         {
             var info = IntPtr.Zero;
             try
             {
-                // 가입하지 않았으면 성공이면서 info가 비어 있다. 구조체의 첫 칸이 가입 종류다.
-                return NetGetAadJoinInformation(null, out info) == 0 && info != IntPtr.Zero && Marshal.ReadInt32(info) == DeviceJoin;
+                // 가입하지 않았으면 성공(S_FALSE)이면서 info가 비어 있다. 구조체의 첫 칸이 가입 종류다.
+                int result = NetGetAadJoinInformation(null, out info);
+                Require(result >= 0, result);
+                return info != IntPtr.Zero && Marshal.ReadInt32(info) == DeviceJoin;
             }
             finally { if (info != IntPtr.Zero) NetFreeAadJoinInformation(info); }
-        }
+        });
 
-        internal static bool IsMdmRegistered() =>
-            IsDeviceRegisteredWithManagement(out bool registered, 0, IntPtr.Zero) == 0 && registered;
+        internal static bool IsMdmRegistered() => IfSupported(() =>
+        {
+            int result = IsDeviceRegisteredWithManagement(out bool registered, 0, IntPtr.Zero);
+            Require(result >= 0, result);
+            return registered;
+        });
 
         [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
         static extern int NetGetJoinInformation(string? server, out IntPtr name, out int status);

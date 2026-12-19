@@ -23,11 +23,12 @@ namespace InternetDoctor.Probes
         public Func<(bool Enabled, string Server)> Proxy = PcStateProbe.ReadProxy;
         public Func<bool> ProxyByPolicy = PcStateProbe.IsProxyByPolicy;
         public Func<AutoTuningInfo> AutoTuning = CimReader.AutoTuning;
-        public Func<IReadOnlyDictionary<string, ulong>> PeerUploadBytes = CimReader.PeerUploadBytes;
+        public Func<IReadOnlyDictionary<string, PeerUpload>> PeerUploads = CimReader.PeerUploads;
         public Func<int?> SharingMode = CimReader.SharingMode;
         public Func<bool> SharingByPolicy = PcStateProbe.IsSharingByPolicy;
         public Func<bool> IsLaptop = PcStateProbe.HasBattery;
-        public Func<bool> IsManaged = ManagedPcProbe.IsManaged;
+        public IReadOnlyList<Func<bool>> ManagedChecks = ManagedPcProbe.Checks;
+        public Func<string, IPAddress[]> Resolve = Dns.GetHostAddresses;
         public Func<bool> IsMetered = NetworkCostProbe.IsMetered;
         public TimeSpan Window = TimeSpan.FromSeconds(5);
     }
@@ -35,6 +36,7 @@ namespace InternetDoctor.Probes
     internal static class PcStateProbe
     {
         const int ProxyLimitMs = 2000;
+        const string ControlName = "www.microsoft.com";
         const string InternetSettings = @"Microsoft\Windows\CurrentVersion\Internet Settings";
 
         public static Task<PcState> ReadAsync(CancellationToken ct) => ReadAsync(new PcSources(), ct);
@@ -44,41 +46,48 @@ namespace InternetDoctor.Probes
             var choice = await SafeRead.RunAsync(s.Adapter, AdapterChoice.None, ct).ConfigureAwait(false);
             var adapter = choice.Adapter;
 
-            var gigabit = adapter == null ? Task.FromResult(false) : SafeRead.RunAsync(() => s.SupportsGigabit(adapter.Id), false, ct);
+            // 고쳐도 되는지를 정하는 값은 읽지 못하면 고치지 않는 쪽(true)으로 둔다
+            var gigabit = choice.LinkId == null ? Task.FromResult(false) : SafeRead.RunAsync(() => s.SupportsGigabit(choice.LinkId!), false, ct);
             var wifi = adapter?.IsWifi == true
-                ? SafeRead.RunAsync<WifiInfo?>(() => s.Wifi(adapter.Id), new WifiInfo(null, null, false), ct)
+                ? SafeRead.RunAsync<WifiInfo?>(() => s.Wifi(choice.LinkId!), new WifiInfo(null, null, false), ct)
                 : Task.FromResult<WifiInfo?>(null);
-            var usage = adapter == null ? Task.FromResult(0.0) : MeasureUsageAsync(() => s.AdapterBytes(choice.Index), s.Window, ct);
-            var upload = MeasureUploadAsync(s.PeerUploadBytes, s.Window, ct);
+            var usage = adapter == null ? Task.FromResult<double?>(null) : MeasureUsageAsync(() => s.AdapterBytes(choice.Index), s.Window, ct);
+            var upload = MeasureUploadAsync(s.PeerUploads, s.Window, ct);
             var proxy = ReadProxyAsync(s, ct);
-            var tuning = SafeRead.RunAsync(s.AutoTuning, new AutoTuningInfo("unknown", false), ct);
+            var tuning = SafeRead.RunAsync(s.AutoTuning, new AutoTuningInfo("unknown", true), ct);
             var mode = SafeRead.RunAsync(s.SharingMode, null, ct);
-            var sharingPolicy = SafeRead.RunAsync(s.SharingByPolicy, false, ct);
-            var laptop = SafeRead.RunAsync(s.IsLaptop, false, ct);
-            var managed = SafeRead.RunAsync(s.IsManaged, false, ct);
-            var metered = SafeRead.RunAsync(s.IsMetered, false, ct);
+            var sharingPolicy = SafeRead.RunAsync(s.SharingByPolicy, true, ct);
+            var laptop = SafeRead.RunAsync(s.IsLaptop, true, ct);
+            var managed = Task.WhenAll(s.ManagedChecks.Select(check => SafeRead.RunAsync(check, true, ct)));
+            var metered = SafeRead.RunAsync(s.IsMetered, true, ct);
             await Task.WhenAll(gigabit, wifi, usage, upload, proxy, tuning, mode, sharingPolicy, laptop, managed, metered).ConfigureAwait(false);
 
             return new PcState(
                 adapter == null ? null : adapter with { SupportsGigabit = gigabit.Result },
-                laptop.Result, managed.Result, metered.Result, choice.VpnActive, proxy.Result, tuning.Result,
+                laptop.Result, managed.Result.Any(m => m), metered.Result, choice.VpnActive, proxy.Result, tuning.Result,
                 new UpdateSharing(upload.Result, mode.Result, sharingPolicy.Result), usage.Result, wifi.Result);
         }
 
-        /// <summary>PPP(23)와 터널(131), 그리고 하드웨어가 아닌 어댑터. Hyper-V 가상 스위치는 VPN이 아니다.</summary>
-        public static bool IsVpn(int ifType, bool isHardware, string description) =>
-            ifType == 23 || ifType == 131
-            || (!isHardware && !description.StartsWith("Hyper-V Virtual Ethernet", StringComparison.OrdinalIgnoreCase));
+        internal const string HyperVSwitch = "Hyper-V Virtual Ethernet";
+        const string TeamOrBridge = "Microsoft Network Adapter Multiplexor";
 
-        static async Task<double> MeasureUsageAsync(Func<ulong> bytes, TimeSpan window, CancellationToken ct)
+        /// <summary>PPP(23)와 터널(131), 그리고 하드웨어가 아닌 어댑터. Hyper-V 가상 스위치와 팀·브리지는 VPN이 아니다.
+        /// PPP는 RAS 장치 종류가 PPPoE(통신사 접속)일 때만 VPN이 아니고, 종류를 모르면 VPN으로 본다.</summary>
+        public static bool IsVpn(int ifType, bool isHardware, string description, string? rasDeviceType = null) =>
+            ifType == 23 ? !string.Equals(rasDeviceType, "PPPoE", StringComparison.OrdinalIgnoreCase)
+            : ifType == 131 || (!isHardware
+                && !description.StartsWith(HyperVSwitch, StringComparison.OrdinalIgnoreCase)
+                && !description.StartsWith(TeamOrBridge, StringComparison.OrdinalIgnoreCase));
+
+        static async Task<double?> MeasureUsageAsync(Func<ulong> bytes, TimeSpan window, CancellationToken ct)
         {
             var (before, after, seconds) = await SampleTwiceAsync<ulong?>(() => bytes(), window, ct).ConfigureAwait(false);
-            return before is ulong b && after is ulong a ? UsageMbps(b, a, seconds) : 0;
+            return before is ulong b && after is ulong a ? UsageMbps(b, a, seconds) : null;
         }
 
-        static async Task<double?> MeasureUploadAsync(Func<IReadOnlyDictionary<string, ulong>> read, TimeSpan window, CancellationToken ct)
+        static async Task<double?> MeasureUploadAsync(Func<IReadOnlyDictionary<string, PeerUpload>> read, TimeSpan window, CancellationToken ct)
         {
-            var (before, after, seconds) = await SampleTwiceAsync<IReadOnlyDictionary<string, ulong>?>(read, window, ct).ConfigureAwait(false);
+            var (before, after, seconds) = await SampleTwiceAsync<IReadOnlyDictionary<string, PeerUpload>?>(read, window, ct).ConfigureAwait(false);
             return before == null || after == null ? null : UploadMbps(before, after, seconds);
         }
 
@@ -91,49 +100,65 @@ namespace InternetDoctor.Probes
             return (before, after, sw.Elapsed.TotalSeconds);
         }
 
-        /// <summary>카운터가 줄었으면(초기화) 0.</summary>
-        internal static double UsageMbps(ulong before, ulong after, double seconds) =>
-            after <= before || seconds <= 0 ? 0 : (after - before) * 8.0 / 1_000_000 / seconds;
+        /// <summary>카운터가 줄었으면(초기화) 알 수 없으므로 null.</summary>
+        internal static double? UsageMbps(ulong before, ulong after, double seconds) =>
+            after < before || seconds <= 0 ? null : (after - before) * 8.0 / 1_000_000 / seconds;
 
-        /// <summary>두 번 모두 보인 파일의 증가량만 더한다. 새로 나타난 파일의 값은 예전부터 쌓인 것일 수 있어 세지 않는다.
-        /// 줄어든 파일이 있으면(초기화) 알 수 없으므로 null.</summary>
-        internal static double? UploadMbps(IReadOnlyDictionary<string, ulong> before, IReadOnlyDictionary<string, ulong> after, double seconds)
+        /// <summary>두 번 모두 같은 행 수로 보인 파일의 증가량만 더한다. 새로 나타났거나 행 수가 달라진 파일의 값은 예전부터 쌓인 것일 수 있다.
+        /// 그런 파일에 보낸 양이 있으면, 확인된 양만으로 이미 기준을 넘지 않는 한 알 수 없다(null). 줄어든 파일이 있어도(초기화) null.</summary>
+        internal static double? UploadMbps(IReadOnlyDictionary<string, PeerUpload> before, IReadOnlyDictionary<string, PeerUpload> after, double seconds)
         {
             if (seconds <= 0) return null;
             ulong sent = 0;
+            bool unclear = false;
             foreach (var f in after)
             {
-                if (!before.TryGetValue(f.Key, out ulong old)) continue;
-                if (f.Value < old) return null;
-                sent += f.Value - old;
+                before.TryGetValue(f.Key, out var old); // 없던 파일이면 행 0개, 0바이트
+                if (f.Value.Rows != old.Rows)
+                {
+                    unclear |= f.Value.Bytes > 0 || old.Bytes > 0;
+                    continue;
+                }
+                if (f.Value.Bytes < old.Bytes) return null;
+                sent += f.Value.Bytes - old.Bytes;
             }
-            return sent * 8.0 / 1_000_000 / seconds;
+            double mbps = sent * 8.0 / 1_000_000 / seconds;
+            return unclear && mbps <= Thresholds.UploadMbps ? null : mbps;
         }
 
         static async Task<ProxyInfo> ReadProxyAsync(PcSources s, CancellationToken ct)
         {
             var (enabled, server) = await SafeRead.RunAsync(s.Proxy, (false, ""), ct).ConfigureAwait(false);
-            bool byPolicy = await SafeRead.RunAsync(s.ProxyByPolicy, false, ct).ConfigureAwait(false);
+            bool byPolicy = await SafeRead.RunAsync(s.ProxyByPolicy, true, ct).ConfigureAwait(false);
             bool? reachable = null;
             if (enabled && ParseProxy(server) is (string host, int port))
-                reachable = await IsReachableAsync(host, port, ct).ConfigureAwait(false);
+                reachable = await IsReachableAsync(s.Resolve, host, port, ct).ConfigureAwait(false);
             return new ProxyInfo(enabled, server, reachable, byPolicy);
         }
 
         /// <summary>주소 중 하나라도 붙으면 true. 없는 이름이면 false, 이름을 물어보지 못했으면 null.</summary>
-        static async Task<bool?> IsReachableAsync(string host, int port, CancellationToken ct)
+        static async Task<bool?> IsReachableAsync(Func<string, IPAddress[]> resolve, string host, int port, CancellationToken ct)
         {
-            var limit = TimeSpan.FromMilliseconds(ProxyLimitMs);
-            var addresses = await SafeRead.RunAsync<IPAddress[]?>(() => Resolve(host), null, ct, limit).ConfigureAwait(false);
+            var addresses = await ResolveAsync(resolve, host, ct).ConfigureAwait(false);
             if (addresses == null) return null;
+            if (addresses.Length == 0)
+            {
+                // 이름 풀이 자체가 안 될 때도 "없는 이름"이라는 답이 오므로, 다른 이름이 풀릴 때만 정말 없는 것으로 본다
+                var control = await ResolveAsync(resolve, ControlName, ct).ConfigureAwait(false);
+                return control?.Length > 0 ? false : (bool?)null;
+            }
             var times = await Task.WhenAll(addresses.Select(a => TcpConnect.TimeAsync(a, port, ProxyLimitMs, ct))).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             return times.Any(t => t.HasValue);
         }
 
-        static IPAddress[] Resolve(string host)
+        /// <summary>없는 이름이면 빈 배열, 물어보지 못했으면 null.</summary>
+        static Task<IPAddress[]?> ResolveAsync(Func<string, IPAddress[]> resolve, string host, CancellationToken ct) =>
+            SafeRead.RunAsync<IPAddress[]?>(() => Resolve(resolve, host), null, ct, TimeSpan.FromMilliseconds(ProxyLimitMs));
+
+        static IPAddress[] Resolve(Func<string, IPAddress[]> resolve, string host)
         {
-            try { return Dns.GetHostAddresses(host); }
+            try { return resolve(host); }
             catch (SocketException e) when (e.SocketErrorCode == SocketError.HostNotFound || e.SocketErrorCode == SocketError.NoData)
             {
                 return new IPAddress[0];
@@ -177,7 +202,7 @@ namespace InternetDoctor.Probes
 
         internal static bool IsProxyByPolicy() =>
             new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser }.Any(hive => SafeRead.Value(() =>
-                HasValue(hive, @"Software\Policies\" + InternetSettings, "ProxyEnable", "ProxyServer"), false));
+                HasValue(hive, @"Software\Policies\" + InternetSettings, "ProxyEnable", "ProxyServer"), true));
 
         internal static bool IsSharingByPolicy() =>
             HasValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode");
@@ -189,10 +214,12 @@ namespace InternetDoctor.Probes
                 return key != null && names.Any(n => key.GetValue(n) != null);
         }
 
-        internal static bool HasBattery()
+        internal static bool HasBattery() => HasBattery(SystemInformation.PowerStatus.BatteryChargeStatus);
+
+        internal static bool HasBattery(BatteryChargeStatus status)
         {
-            var status = SystemInformation.PowerStatus.BatteryChargeStatus;
-            return status != BatteryChargeStatus.Unknown && (status & BatteryChargeStatus.NoSystemBattery) == 0;
+            if (status == BatteryChargeStatus.Unknown) throw new InvalidOperationException("battery state unreadable");
+            return (status & BatteryChargeStatus.NoSystemBattery) == 0;
         }
     }
 }

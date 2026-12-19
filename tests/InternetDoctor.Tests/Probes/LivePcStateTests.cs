@@ -36,7 +36,7 @@ namespace InternetDoctor.Tests.Probes
             Assert.NotNull(pc.Sharing.Mode);
             Assert.NotNull(pc.Sharing.UploadMbps);
             Assert.InRange(pc.Sharing.UploadMbps!.Value, 0, 100_000);
-            Assert.InRange(pc.UsageMbps, 0, 100_000);
+            Assert.InRange(pc.UsageMbps!.Value, 0, 100_000);
             Assert.Equal(a.IsWifi, pc.Wifi != null);
         }
 
@@ -53,7 +53,8 @@ namespace InternetDoctor.Tests.Probes
             Assert.True(metrics.ContainsKey(choice.Index), "no default route metric for the adapter");
             Assert.True(s.AdapterBytes(choice.Index) > 0);
             _out.WriteLine($"best type {best!.Type} hardware {best.IsHardware} vpn {choice.VpnActive} default routes {metrics.Count}");
-            _out.WriteLine($"gigabit {s.SupportsGigabit(choice.Adapter!.Id)} files {s.PeerUploadBytes().Count} mode {s.SharingMode()} level {s.AutoTuning().Level}");
+            _out.WriteLine($"gigabit {s.SupportsGigabit(choice.Adapter!.Id)} files {s.PeerUploads().Count} mode {s.SharingMode()} level {s.AutoTuning().Level}");
+            _out.WriteLine($"ras connections {RasReader.Connections().Length} real link known {choice.LinkId != null}");
             _out.WriteLine($"domain {ManagedPcProbe.IsDomainJoined()} aad {ManagedPcProbe.IsDeviceJoined()} mdm {ManagedPcProbe.IsMdmRegistered()}");
             _out.WriteLine($"metered {s.IsMetered()} battery {s.IsLaptop()} proxy {s.Proxy().Enabled} policies {s.ProxyByPolicy()}/{s.SharingByPolicy()}");
 

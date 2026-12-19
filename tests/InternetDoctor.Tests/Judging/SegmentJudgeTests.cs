@@ -205,11 +205,34 @@ namespace InternetDoctor.Tests.Judging
             Expect(WithPath(WithSites(Fakes.HealthyWired(), 301, 301, 20, 20), p => p with { HopsAmbiguous = true }), N, N, U);
 
         [Fact]
-        public void No_gateway()
+        public void No_gateway_and_offline_is_broken()
         {
-            Expect(WithPc(Fakes.HealthyWired(), p => p with { Adapter = p.Adapter! with { Gateway = null } }), B, U, U);
-            Expect(WithPc(Fakes.HealthyWired(), p => p with { Adapter = null }), B, U, U);
+            var offline = WithPath(Fakes.HealthyWired(), p => p with { Online = false });
+            Expect(WithPc(offline, p => p with { Adapter = p.Adapter! with { Gateway = null } }), B, U, U);
+            Expect(WithPc(offline, p => p with { Adapter = null }), B, U, U);
         }
+
+        [Fact]
+        public void No_gateway_but_online_is_judged_like_a_silent_gateway()
+        {
+            var online = WithPath(Fakes.HealthyWired(), p => p with { Gateway = new PingStats(0, 0, null) });
+            var noGateway = WithPc(online, p => p with { Adapter = p.Adapter! with { Gateway = null } });
+            var noAdapter = WithPc(online, p => p with { Adapter = null });
+            foreach (var m in new[] { noGateway, noAdapter })
+            {
+                Expect(m, U, N, N);
+                Expect(m with { DownloadMbps = 9 }, U, U, N);
+                Expect(WithPath(m, p => p with { IspHop = Lossy(10), Anchor = Lossy(10) }), U, S, N);
+                Expect(WithSites(m, 301, 301, 20, 20), U, N, S);
+            }
+        }
+
+        [Fact]
+        public void No_gateway_ignores_gateway_pings() =>
+            Expect(WithPc(WithPath(Fakes.HealthyWired(), p => p with { Gateway = Ping(1), IspHop = Ping(40) }), p => p with { Adapter = null }), U, N, N);
+
+        [Fact] public void Download_9_with_unreadable_usage_is_unknown() =>
+            ExpectDownload9Unknown(WithPc(Fakes.HealthyWired(), p => p with { UsageMbps = null }));
 
         [Fact]
         public void Offline_behind_router() =>
