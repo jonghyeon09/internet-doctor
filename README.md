@@ -68,6 +68,13 @@ dotnet build src\InternetDoctor -c Debug
 - 검사 결과를 밖으로 보내지 않습니다.
 - 전문 용어는 '자세히' 화면에만 씁니다.
 
+## 새 버전 내기
+
+1. `src/InternetDoctor/InternetDoctor.csproj`, `build.ps1`, `tests/InternetDoctor.Tests/SingleFileTests.cs`의 버전을 함께 올리고 `main`에 합칩니다.
+2. `main`에서 `v1.0.1`처럼 버전과 같은 태그를 만들어 올립니다. GitHub가 테스트하고 빌드해서 릴리스 초안을 만듭니다.
+3. 초안의 exe를 내려받아 실행해 봅니다.
+4. 괜찮으면 릴리스를 공개합니다. 그때부터 다운로드 페이지의 버튼이 새 버전을 받습니다. 문제가 있으면 공개하지 않습니다.
+
 ## 문서
 
 - [설계서](docs/superpowers/specs/2026-12-19-internet-doctor-design.md): 목적, 검사 항목과 기준, 화면
