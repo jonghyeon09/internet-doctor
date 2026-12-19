@@ -70,6 +70,11 @@ namespace InternetDoctor.Probes
                 nic.Index, vpn, linkId);
         }
 
+        /// <summary>와이파이 장치가 있는지. 꺼져 있거나 연결되지 않은 것도 센다. 읽지 못하면 예외.</summary>
+        public static bool HasWifi() => HasWifi(ReadLinkRows());
+
+        internal static bool HasWifi(IEnumerable<LinkRow> rows) => rows.Any(r => r.Type == WifiType && r.IsHardware && !r.IsFilter);
+
         /// <summary>켜져 있는 하드웨어가 하나뿐일 때만 그것이 실제 연결이다. 필터 인터페이스와 겹친 줄은 세지 않는다.</summary>
         internal static LinkRow? RealLink(IEnumerable<LinkRow> rows)
         {

@@ -19,6 +19,8 @@ namespace InternetDoctor.Tests.Ui
         public Func<UndoLoad> Undoable = () => new UndoLoad(new UndoEntry[0], false);
         /// <summary>지금 바로 되돌릴 수 있는 항목.</summary>
         public Func<UndoEntry, bool> IsReady = _ => true;
+        public bool IsAdapterMissing;
+        public Func<bool> Wifi = () => false;
         public IProgress<ProblemId>? Remeasuring;
         public Func<Func<Task<bool>>, IProgress<ScanStage>, CancellationToken, Task<Report>> OnScan = (_, __, ___) => Task.FromResult(Reports.Fixable());
         public Func<IReadOnlyList<ProblemId>, CancellationToken, Task<FixRun>> OnFix = (_, __) => Task.FromResult(Runs.Of());
@@ -26,7 +28,8 @@ namespace InternetDoctor.Tests.Ui
         public Func<CancellationToken, Task<ElevatedReply>> OnFindApp = _ => throw new InvalidOperationException("not set");
 
         public int Count(string call) => Calls.Count(c => c == call);
-        public UndoState LoadUndo() { Calls.Add("load"); return Runs.State(Undoable(), IsReady); }
+        public UndoState LoadUndo() { Calls.Add("load"); return Runs.State(Undoable(), IsReady) with { IsAdapterMissing = IsAdapterMissing }; }
+        public bool HasWifi() => Wifi();
         public Task<Report> ScanAsync(Func<Task<bool>> confirm, IProgress<ScanStage> progress, CancellationToken ct) { Calls.Add("scan"); return OnScan(confirm, progress, ct); }
         public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId> remeasuring, CancellationToken ct) { Calls.Add("fix"); Remeasuring = remeasuring; return OnFix(chosen, ct); }
         public Task<FixRun> UndoAsync(CancellationToken ct) { Calls.Add("undo"); return OnUndo(ct); }

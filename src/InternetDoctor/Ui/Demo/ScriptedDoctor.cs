@@ -41,6 +41,7 @@ namespace InternetDoctor.Ui.Demo
         }
 
         public UndoState LoadUndo() => _isDone ? _after : _before;
+        public bool HasWifi() => _pc.HasWifi();
         public Task<Report> ScanAsync(Func<Task<bool>> confirmMeteredDownload, IProgress<ScanStage> progress, CancellationToken ct) => _pc.ScanAsync(confirmMeteredDownload, progress, ct);
 
         public async Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId> remeasuring, CancellationToken ct)

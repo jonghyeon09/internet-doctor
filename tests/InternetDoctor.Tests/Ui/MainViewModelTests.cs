@@ -69,6 +69,48 @@ namespace InternetDoctor.Tests.Ui
             Assert.Equal((Copy.UndoUnreadable, false, true), (vm.UndoNotice, vm.HasUndo, vm.Scan.CanExecute()));
         }
 
+        /// <summary>단추 없이 까닭만 알린다. 기록 자체에 문제가 있으면 그 안내가 먼저다.</summary>
+        [Fact]
+        public async Task Missing_adapter_is_explained_unless_a_notice_already_does()
+        {
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            Assert.Null(Create().AdapterText);
+
+            _doctor.IsReady = _ => false;
+            _doctor.IsAdapterMissing = true;
+            var vm = Create();
+            Assert.Equal((Copy.UndoAdapterMissing, false, false, (string?)null), (vm.AdapterText, vm.HasUndo, vm.Undo.CanExecute(), vm.UndoNotice));
+
+            // 다시 꽂으면 검사한 뒤에는 되돌릴 수 있다
+            var changed = new List<string?>();
+            vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+            _doctor.IsReady = _ => true;
+            _doctor.IsAdapterMissing = false;
+            await Do(vm, vm.Scan);
+            Assert.Equal(((string?)null, true), (vm.AdapterText, vm.HasUndo));
+            Assert.Contains(nameof(vm.AdapterText), changed);
+
+            _doctor.IsAdapterMissing = true;
+            foreach (var file in new[] { Runs.Undo(ProblemId.Dns) with { Damaged = true }, Runs.Unreadable })
+            {
+                _doctor.Undoable = () => file;
+                vm = Create();
+                Assert.NotNull(vm.UndoNotice);
+                Assert.Null(vm.AdapterText);
+            }
+        }
+
+        [Fact]
+        public void Location_prompt_is_announced_only_on_pcs_with_wifi()
+        {
+            Assert.Null(Create().LocationText);
+            _doctor.Wifi = () => true;
+            Assert.Equal(Copy.StartLocation, Create().LocationText);
+            _doctor.Wifi = () => throw new InvalidOperationException();
+            var vm = Create();
+            Assert.Equal((null, true), (vm.LocationText, vm.Scan.CanExecute()));
+        }
+
         [Fact]
         public async Task Damage_stays_visible_until_the_app_closes_but_a_locked_file_can_open_again()
         {

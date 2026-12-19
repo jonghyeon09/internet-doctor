@@ -148,6 +148,21 @@ namespace InternetDoctor.Tests.Ui
             Assert.Empty(errors.Lines);
         });
 
+        [Theory, InlineData(true), InlineData(false)]
+        public Task Start_screen_shows_each_line_only_when_it_applies(bool applies) => WpfThread.Run(async () =>
+        {
+            var vm = Model(new StubDoctor { Wifi = () => applies, IsAdapterMissing = applies, Undoable = () => Runs.Undo(ProblemId.Dns), IsReady = _ => false });
+            var window = WpfThread.Show(vm);
+            (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+            await WpfThread.Settle();
+            CheckScreen(window, "start");
+            var spoken = WpfThread.Visible<TextBlock>(window).Select(NameOf).ToList();
+            foreach (var line in new[] { Copy.StartLocation, Copy.UndoAdapterMissing }) Assert.Equal(applies, spoken.Contains(line));
+            Assert.DoesNotContain("", spoken);
+            Assert.DoesNotContain(WpfThread.Visible<Button>(window), b => NameOf(b) == Copy.UndoButton);
+            await Close(window);
+        });
+
         [Fact]
         public Task Status_messages_are_live_regions() => WpfThread.Run(async () =>
         {

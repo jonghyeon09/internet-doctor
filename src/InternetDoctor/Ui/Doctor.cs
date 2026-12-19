@@ -21,8 +21,9 @@ namespace InternetDoctor.Ui
         readonly IElevated _elevated;
         readonly UndoStore _store;
         readonly LastReportFile? _last;
+        readonly Func<bool>? _hasWifi;
 
-        public Doctor(IProbes probes, ISettings settings, IElevated elevated, UndoStore store, Func<CancellationToken, Task<bool>> webWorks, LastReportFile? last = null)
+        public Doctor(IProbes probes, ISettings settings, IElevated elevated, UndoStore store, Func<CancellationToken, Task<bool>> webWorks, LastReportFile? last = null, Func<bool>? hasWifi = null)
         {
             _scan = new ScanRunner(probes, () => DateTime.Now);
             _fix = new FixRunner(probes, settings, elevated, store, webWorks, () => DateTime.Now);
@@ -30,12 +31,16 @@ namespace InternetDoctor.Ui
             _elevated = elevated;
             _store = store;
             _last = last;
+            _hasWifi = hasWifi;
         }
+
+        public bool HasWifi() => _hasWifi?.Invoke() == true;
 
         public UndoState LoadUndo()
         {
             var file = _store.Load();
-            return new UndoState(file, file.Entries.Where(e => UndoStore.Check(e, _settings) == UndoCheck.Ready).ToList());
+            var checks = file.Entries.Select(e => (Entry: e, Check: UndoStore.Check(e, _settings))).ToList();
+            return new UndoState(file, checks.Where(x => x.Check == UndoCheck.Ready).Select(x => x.Entry).ToList(), checks.Any(x => x.Check == UndoCheck.AdapterMissing));
         }
 
         /// <summary>끝난 검사의 결과는 마지막 결과 파일에도 둔다. 취소된 검사는 저장하지 않고, 저장이 실패해도 결과는 그대로 돌려준다.</summary>

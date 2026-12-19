@@ -86,6 +86,11 @@ namespace InternetDoctor.Ui
         public string? UndoNotice => _undo.File.Unreadable ? Copy.UndoUnreadable
             : !_wasDamaged ? null : HasUndo ? Copy.UndoDamagedSomeLeft : Copy.UndoDamagedNothingLeft;
 
+        /// <summary>네트워크 장치가 빠져 있어 되돌리기가 보이지 않는 까닭. 기록에 문제가 있으면 그 안내가 먼저다.</summary>
+        public string? AdapterText => _undo.IsAdapterMissing && UndoNotice == null ? Copy.UndoAdapterMissing : null;
+        /// <summary>검사하는 동안 윈도우가 위치 권한을 물어볼 수 있는 PC에서만 있다.</summary>
+        public string? LocationText { get; private set; }
+
         public string ScanStatus { get => _scanStatus; private set => Set(ref _scanStatus, value); }
         public IReadOnlyList<SegmentItem> ScanSegments { get => _scanSegments; private set => Set(ref _scanSegments, value); }
         public bool IsAskingMetered => _meteredAnswer != null;
@@ -112,7 +117,10 @@ namespace InternetDoctor.Ui
 
         async Task StartCoreAsync()
         {
+            var wifi = Task.Run(HasWifi);
             await ReloadUndoAsync();
+            LocationText = await wifi ? Copy.StartLocation : null;
+            Raise(nameof(LocationText));
             _isStarted = true;
             Refresh();
         }
@@ -335,6 +343,12 @@ namespace InternetDoctor.Ui
             Fix.Refresh();
         }
 
+        bool HasWifi()
+        {
+            try { return _doctor.HasWifi(); }
+            catch (Exception) { return false; }
+        }
+
         UndoState ReadUndo()
         {
             try { return _doctor.LoadUndo(); }
@@ -351,6 +365,7 @@ namespace InternetDoctor.Ui
             Raise(nameof(HasUndo));
             Raise(nameof(UndoText));
             Raise(nameof(UndoNotice));
+            Raise(nameof(AdapterText));
         }
 
         static bool Succeeds(Action action)

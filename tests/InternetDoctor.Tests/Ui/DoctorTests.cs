@@ -13,6 +13,32 @@ namespace InternetDoctor.Tests.Ui
     /// <summary>화면부터 진짜 검사·고치기 코드까지 이어 본다. 측정, 설정, 권한 쪽만 가짜다.</summary>
     public class DoctorTests
     {
+        [Fact]
+        public void Undo_for_an_unplugged_adapter_is_reported_as_missing()
+        {
+            using (var rig = new FixRig())
+            {
+                Assert.False(Real(rig).LoadUndo().IsAdapterMissing);
+                rig.Store.Save(rig.AllFixed());
+                Assert.False(Real(rig).LoadUndo().IsAdapterMissing);
+                rig.Settings.Dns.Clear();
+                var undo = Real(rig).LoadUndo();
+                Assert.True(undo.IsAdapterMissing);
+                Assert.DoesNotContain(undo.Ready, e => e.Id == ProblemId.Dns);
+                Assert.Equal((3, 4), (undo.Ready.Count, undo.File.Entries.Count));
+            }
+        }
+
+        [Fact]
+        public void Wifi_is_asked_from_the_given_source()
+        {
+            using (var rig = new FixRig())
+            {
+                Assert.False(Real(rig).HasWifi());
+                Assert.True(new Doctor(rig.Probes, rig.Settings, rig.Elevated, rig.Store, ct => rig.Web(ct), hasWifi: () => true).HasWifi());
+            }
+        }
+
         static Doctor Real(FixRig rig) => new Doctor(rig.Probes, rig.Settings, rig.Elevated, rig.Store, ct => rig.Web(ct));
 
         static MainViewModel Open(FixRig rig) => Runs.Started(new MainViewModel(Real(rig), (_, __) => "", _ => { }, _ => { }));

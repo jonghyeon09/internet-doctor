@@ -40,8 +40,13 @@ namespace InternetDoctor.Ui.Demo
         /// <summary>프록시가 일부 접속에만 쓰여 웹은 열린다.</summary>
         public bool WebAvoidsProxy;
         bool _isServerDead;
+        public bool HasWifi;
 
-        bool NamesResolve => !_isServerDead || _dns.V4Manual || HasSpareServer;
+        /// <summary>네트워크 프로필에 정해 둔 서버라 바꿀 수 없다.</summary>
+        public void SetDnsPerProfile() => _dns = Automatic with { V4Manual = true, PerProfile = true };
+
+        bool IsFast => _dns.V4.SequenceEqual(FastServers);
+        bool NamesResolve => !_isServerDead || IsFast || HasSpareServer;
         bool WebWorks => (!_proxy || WebAvoidsProxy) && NamesResolve;
 
         /// <summary>모르는 이름이면 null.</summary>
@@ -103,6 +108,10 @@ namespace InternetDoctor.Ui.Demo
                     _dns = new DnsConfig(FastServers, new string[0], true, false, false);
                     _sharing = 2;
                     break;
+                case "unplugged": // 설정을 바꾼 어댑터가 빠져 있다
+                    const string gone = "{00000000-0000-0000-0000-0000000000BB}";
+                    Store.Save(new[] { new UndoEntry(ProblemId.Dns, new RestoreDns(gone, null, null).Encode(), new RestoreDns(gone, FastServers, null).Encode(), DateTime.Now.AddDays(-1), true) });
+                    break;
                 case "damaged":
                     Directory.CreateDirectory(_folder);
                     File.WriteAllText(Path.Combine(_folder, "undo.json"), "[{\"Id\":");
@@ -115,7 +124,11 @@ namespace InternetDoctor.Ui.Demo
         }
 
         void SlowDns() => _scan = _scan with { Dns = _scan.Dns with { Current = new DnsServerResult("current", 10, 10, 84) } };
-        void UseWifi(WifiInfo wifi) => _scan = _scan with { Pc = _scan.Pc with { Wifi = wifi, Adapter = _scan.Pc.Adapter! with { IsWifi = true, LinkMbps = 400 } } };
+        void UseWifi(WifiInfo wifi)
+        {
+            _scan = _scan with { Pc = _scan.Pc with { Wifi = wifi, Adapter = _scan.Pc.Adapter! with { IsWifi = true, LinkMbps = 400 } } };
+            HasWifi = true;
+        }
 
         static Measurements Healthy() => new Measurements(
             new PcState(new AdapterInfo(AdapterId, "demo", false, 1000, true, "192.0.2.1", Automatic), false, false, false, false,
@@ -129,7 +142,7 @@ namespace InternetDoctor.Ui.Demo
 
         UndoStore Store => new UndoStore(_folder);
 
-        public Doctor CreateDoctor() => new Doctor(this, this, this, Store, _ => Task.FromResult(WebWorks), new LastReportFile(_folder, ReportText.Build));
+        public Doctor CreateDoctor() => new Doctor(this, this, this, Store, _ => Task.FromResult(WebWorks), new LastReportFile(_folder, ReportText.Build), () => HasWifi);
         public static MainViewModel CreateModel(IDoctor doctor) => new MainViewModel(doctor, (r, changed) => ReportText.Build(r, changed), _ => { }, _ => { });
 
         public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); }
@@ -150,9 +163,9 @@ namespace InternetDoctor.Ui.Demo
         public async Task<DnsMeasure> MeasureDnsAsync(PcState pc, CancellationToken ct)
         {
             await Step("Dns", ct);
-            return _dns.V4Manual ? _scan.Dns with { Current = new DnsServerResult("current", 10, 10, 12) } : _scan.Dns;
+            return IsFast ? _scan.Dns with { Current = new DnsServerResult("current", 10, 10, 12) } : _scan.Dns;
         }
-        public async Task<IReadOnlyList<SiteMeasure>> MeasureSitesAsync(CancellationToken ct) { await Step("Sites", ct); return _scan.Sites; }
+        public async Task<IReadOnlyList<SiteMeasure>> MeasureSitesAsync(CancellationToken ct) { await Step("Sites", ct); return _scan.Sites.Select(s => NamesResolve ? s : s with { ConnectMs = null }).ToList(); }
         public async Task<double?> MeasureDownloadAsync(CancellationToken ct) { await Step("Download", ct); return _scan.DownloadMbps; }
         public Task<bool?> NamesResolveAsync(CancellationToken ct) => Task.FromResult<bool?>(NamesResolve);
         public Task<bool?> WebWorksAsync(CancellationToken ct) => Task.FromResult<bool?>(WebWorks);

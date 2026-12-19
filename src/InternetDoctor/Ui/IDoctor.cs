@@ -8,8 +8,9 @@ using InternetDoctor.Scanning;
 
 namespace InternetDoctor.Ui
 {
-    /// <summary>되돌리기 파일과, 그중 지금 바로 되돌릴 수 있는 항목. 나머지는 파일에 그대로 둔다.</summary>
-    internal sealed record UndoState(UndoLoad File, IReadOnlyList<UndoEntry> Ready)
+    /// <summary>되돌리기 파일과, 그중 지금 바로 되돌릴 수 있는 항목. 나머지는 파일에 그대로 둔다.
+    /// IsAdapterMissing은 설정을 바꾼 네트워크 장치가 지금 없어서 되돌릴 수 없는 항목이 있는지다.</summary>
+    internal sealed record UndoState(UndoLoad File, IReadOnlyList<UndoEntry> Ready, bool IsAdapterMissing = false)
     {
         public static readonly UndoState Nothing = new UndoState(new UndoLoad(new UndoEntry[0], false), new UndoEntry[0]);
     }
@@ -19,6 +20,8 @@ namespace InternetDoctor.Ui
     {
         /// <summary>파일이 잠겨 있으면 잠깐 기다리고 지금 설정도 읽으므로 화면 스레드에서 부르지 않는다.</summary>
         UndoState LoadUndo();
+        /// <summary>와이파이 장치가 있는 PC인지. 검사 때 윈도우가 위치 권한을 물어볼 수 있다. 화면 스레드에서 부르지 않는다.</summary>
+        bool HasWifi();
         Task<Report> ScanAsync(Func<Task<bool>> confirmMeteredDownload, IProgress<ScanStage> progress, CancellationToken ct);
         /// <param name="remeasuring">설정을 다 바꾸고 다시 재기 시작한 문제를 알린다.</param>
         Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId> remeasuring, CancellationToken ct);

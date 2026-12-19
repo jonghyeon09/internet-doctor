@@ -22,6 +22,7 @@ namespace InternetDoctor.Ui
         public const string StartTitle = "인터넷이 느린 곳을 찾아볼게요";
         public const string StartPromise = "1~2분 걸리고 데이터를 최대 100MB 써요. 검사만으로는 설정이 바뀌지 않아요.";
         public const string StartPrivacy = "속도를 재려고 Cloudflare, Google, KT와 사이트 4곳에 접속합니다. 결과는 이 PC에만 저장돼요.";
+        public const string StartLocation = "와이파이 신호 세기를 읽으려고 할 때 윈도우가 위치 권한을 한 번 물어볼 수 있어요. 거절해도 나머지 검사는 돼요.";
         public const string ScanButton = "검사 시작";
         public const string ScanAgainButton = "다시 검사";
 
@@ -30,6 +31,7 @@ namespace InternetDoctor.Ui
         public const string UndoDamagedNothingLeft = "예전에 바꾼 설정의 기록이 망가져서, 그 설정은 여기서 되돌릴 수 없어요. 기록 파일은 지우지 않았고, 검사는 할 수 있어요.";
         public const string UndoDamagedSomeLeft = "예전에 바꾼 설정의 기록 일부가 망가졌어요. 읽을 수 있는 것만 되돌릴 수 있어요. 기록 파일은 지우지 않았어요.";
         public const string UndoUnreadable = "지금은 되돌리기 기록을 열 수 없어요. 검사는 할 수 있지만, 기록이 열릴 때까지 설정은 바꾸지 않아요. 잠시 뒤 프로그램을 다시 열어 보세요.";
+        public const string UndoAdapterMissing = "설정을 바꿨던 네트워크 장치가 지금 연결돼 있지 않아서 되돌릴 수 없어요. 장치를 다시 꽂고 프로그램을 다시 열어 주세요.";
         public static string UndoAvailable(int count) =>
             $"이 프로그램으로 바꾼 설정 {count}개를 원래 값으로 돌릴 수 있어요.";
 

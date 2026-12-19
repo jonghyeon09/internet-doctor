@@ -92,13 +92,20 @@ namespace InternetDoctor.Ui.Demo
             new State { Name = "37-off-already", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(Offline(Outcome.ChangedUnmeasured) with { WasOnline = false }, ProblemId.Dns) },
             new State { Name = "38-off-undone", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured)) },
             new State { Name = "39-off-undo-left", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), ProblemId.UpdateSharing) },
-            new State { Name = "47-undo-silent", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { IsOriginalDnsSilent = true }) },
             new State { Name = "41-off-undo-skip", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { Skipped = new[] { (ProblemId.UpdateSharing, UndoCheck.ChangedElsewhere) } }) },
             new State { Name = "42-off-undo-lock", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured), null) },
             new State { Name = "43-dns-mixed", Pc = "dns", Go = Fix, Doctor = ScriptedDoctor.ForFix(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.NoChange), (ProblemId.AutoTuning, Outcome.Improved)), ProblemId.Dns, ProblemId.AutoTuning) },
             new State { Name = "44-undo-unsure", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.Failed))) },
             new State { Name = "45-undo-lock", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.Failed)), null) },
             new State { Name = "46-undo-retry", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(ScriptedDoctor.Run(false, (ProblemId.Dns, Outcome.Failed)), ProblemId.Dns) },
+            new State { Name = "47-undo-silent", Pc = "dns", Go = Undo, Doctor = ScriptedDoctor.ForUndo(Offline(Outcome.ChangedUnmeasured) with { IsOriginalDnsSilent = true }) },
+            new State { Name = "48-start-wifi", Pc = "wifi" },
+            new State { Name = "49-start-gone", Pc = "unplugged" },
+            new State { Name = "50-dead-dns", Pc = "dead-dns", Go = Scan },
+            new State { Name = "51-dns-spare", Pc = "dead-dns-spare", Go = Scan },
+            new State { Name = "52-proxy-spare", Pc = "proxy-spare", Go = Scan },
+            new State { Name = "53-dns-profile", Pc = "dead-dns-spare", Go = Scan, Setup = p => p.SetDnsPerProfile() },
+            new State { Name = "54-details-dead", Pc = "dead-dns", Go = Details },
         };
 
         /// <param name="only">이 글자로 시작하는 상태만. 비어 있으면 모두.</param>

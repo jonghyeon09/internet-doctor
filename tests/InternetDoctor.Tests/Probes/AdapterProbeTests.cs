@@ -140,6 +140,15 @@ namespace InternetDoctor.Tests.Probes
         [InlineData(ulong.MaxValue, 0)] // 윈도우가 모른다고 알리는 값
         public void Link_speed(ulong bits, double mbps) => Assert.Equal(mbps, AdapterProbe.LinkMbps(bits));
 
+        [Fact]
+        public void Only_a_real_wireless_device_counts_as_wifi()
+        {
+            Assert.True(AdapterProbe.HasWifi(new[] { Wired, Wifi }));
+            Assert.True(AdapterProbe.HasWifi(new[] { Wired, Wifi with { IsUp = false } })); // 꺼 두었어도 검사 전에 켤 수 있다
+            Assert.False(AdapterProbe.HasWifi(new[] { Wired, VirtualSwitch, Wifi with { IsHardware = false }, Wifi with { IsFilter = true } }));
+            Assert.False(AdapterProbe.HasWifi(new LinkRow[0]));
+        }
+
         [Fact] public void Native_row_has_the_documented_size() => Assert.Equal(1352, AdapterProbe.RowSize);
 
         [Fact] public void Ras_layout_is_packed_to_four_bytes() => Assert.Equal((1388, 526), RasReader.Layout);

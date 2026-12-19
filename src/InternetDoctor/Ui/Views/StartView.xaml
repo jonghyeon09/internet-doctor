@@ -15,7 +15,29 @@
         <v:SegmentMap Margin="0,26,0,26" />
         <TextBlock ui:Words.Text="{x:Static ui:Copy.StartPromise}" Style="{StaticResource Text}" />
         <TextBlock ui:Words.Text="{x:Static ui:Copy.StartPrivacy}" Style="{StaticResource SoftText}" Margin="0,12,0,0" />
+        <TextBlock ui:Words.Text="{Binding LocationText}" Margin="0,12,0,0">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource SoftText}">
+              <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
         <v:UndoOffer />
+        <TextBlock ui:Words.Text="{Binding AdapterText}" Margin="0,24,0,0">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource SoftText}">
+              <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>
