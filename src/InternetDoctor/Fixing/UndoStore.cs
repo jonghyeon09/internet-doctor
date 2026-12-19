@@ -12,8 +12,10 @@ using InternetDoctor.Model;
 namespace InternetDoctor.Fixing
 {
     /// <summary>RestoreOp은 바꾸기 전, AppliedOp은 바꾼 뒤의 정확한 상태를 만드는 작업이다(DNS는 둘 다 RestoreDns).
-    /// Confirmed는 적용이 끝난 것을 확인했는지다. 바꾸기 전에 false로 저장하고 성공하면 true로 다시 저장한다.</summary>
-    internal sealed record UndoEntry(ProblemId Id, string RestoreOp, string AppliedOp, DateTime At, bool Confirmed);
+    /// Confirmed는 적용이 끝난 것을 확인했는지다. 바꾸기 전에 false로 저장하고 성공하면 true로 다시 저장한다.
+    /// ProxyServer는 RestoreOp을 읽을 때의 프록시 주소로 프록시 항목에만 있다. null이면(예전 파일) 주소를 비교하지 않는다.
+    /// 계정 정보가 들어 있을 수 있으므로 기록이나 화면에 쓰지 않는다.</summary>
+    internal sealed record UndoEntry(ProblemId Id, string RestoreOp, string AppliedOp, DateTime At, bool Confirmed, string? ProxyServer = null);
 
     /// <summary>Damaged면 내용이 잘못된 것이 있고 Entries에는 읽을 수 있었던 항목만 있다.
     /// Unreadable이면 파일을 열지 못해 내용을 모르는 것이고, 그동안은 저장할 수 없다.</summary>
@@ -25,6 +27,7 @@ namespace InternetDoctor.Fixing
     internal sealed class UndoStore
     {
         const int OpenAttempts = 4, OpenRetryMs = 100;
+        internal const int MaxProxyServerLength = 2048;
         static readonly UndoEntry[] None = new UndoEntry[0];
         readonly string _folder;
 
@@ -125,7 +128,7 @@ namespace InternetDoctor.Fixing
             {
                 int same = merged.FindIndex(e => IsSameTarget(e, entry));
                 if (same < 0) merged.Add(entry);
-                else merged[same] = Continues(merged[same], entry) ? entry with { RestoreOp = merged[same].RestoreOp } : entry;
+                else merged[same] = Continues(merged[same], entry) ? entry with { RestoreOp = merged[same].RestoreOp, ProxyServer = merged[same].ProxyServer } : entry;
             }
             return merged;
         }
@@ -149,16 +152,21 @@ namespace InternetDoctor.Fixing
             {
                 if (restore is RestoreDns dns && !s.AdapterExists(dns.AdapterId)) return UndoCheck.AdapterMissing;
                 if (restore.IsCurrent(s)) return UndoCheck.ChangedElsewhere;
+                if (e.ProxyServer != null && s.ReadProxyServer() != e.ProxyServer) return UndoCheck.ChangedElsewhere; // 켜면 쓴 적 없는 주소가 켜진다
                 return applied.IsCurrent(s) || !e.Confirmed ? UndoCheck.Ready : UndoCheck.ChangedElsewhere;
             }
             catch (Exception) { return UndoCheck.ChangedElsewhere; }
         }
+
+        /// <summary>파일에 적고 다시 믿을 수 있는 프록시 주소인지.</summary>
+        internal static bool IsStorableProxyServer(string server) => server.Length <= MaxProxyServerLength && !server.Any(char.IsControl);
 
         /// <summary>두 작업이 모두 그 문제의 것이어야 한다.</summary>
         static bool IsValid(UndoEntry e)
         {
             var restore = FixOp.TryParse(e.RestoreOp);
             var applied = FixOp.TryParse(e.AppliedOp);
+            if (e.ProxyServer != null && (e.Id != ProblemId.Proxy || !IsStorableProxyServer(e.ProxyServer))) return false;
             switch (e.Id)
             {
                 case ProblemId.Dns: return restore is RestoreDns r && applied is RestoreDns a && r.AdapterId == a.AdapterId;
@@ -172,14 +180,14 @@ namespace InternetDoctor.Fixing
         static DataContractJsonSerializer Serializer() => new DataContractJsonSerializer(typeof(List<Row>));
 
         static Row ToRow(UndoEntry e) =>
-            new Row { Id = e.Id.ToString(), RestoreOp = e.RestoreOp, AppliedOp = e.AppliedOp, At = e.At.ToString("o", CultureInfo.InvariantCulture), Confirmed = e.Confirmed };
+            new Row { Id = e.Id.ToString(), RestoreOp = e.RestoreOp, AppliedOp = e.AppliedOp, At = e.At.ToString("o", CultureInfo.InvariantCulture), Confirmed = e.Confirmed, ProxyServer = e.ProxyServer };
 
         static UndoEntry? ToEntry(Row? row)
         {
             if (row?.RestoreOp == null || row.AppliedOp == null) return null;
             if (!Enum.TryParse(row.Id, out ProblemId id) || id.ToString() != row.Id) return null;
             if (!DateTime.TryParseExact(row.At, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)) return null;
-            var entry = new UndoEntry(id, row.RestoreOp, row.AppliedOp, at, row.Confirmed);
+            var entry = new UndoEntry(id, row.RestoreOp, row.AppliedOp, at, row.Confirmed, row.ProxyServer);
             return IsValid(entry) ? entry : null;
         }
 
@@ -192,6 +200,7 @@ namespace InternetDoctor.Fixing
             [DataMember(Order = 2)] public string? AppliedOp { get; set; }
             [DataMember(Order = 3)] public string? At { get; set; }
             [DataMember(Order = 4)] public bool Confirmed { get; set; }
+            [DataMember(Order = 5, EmitDefaultValue = false)] public string? ProxyServer { get; set; }
         }
     }
 }

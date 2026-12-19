@@ -6,8 +6,9 @@ using InternetDoctor.Model;
 
 namespace InternetDoctor.Fixing
 {
-    /// <summary>문제 하나를 고칠 때 지금 값(From)과 바꿀 값(To). 둘 다 되돌리기 파일과 권한 쪽에 그대로 넘길 수 있다.</summary>
-    internal sealed record FixPlan(ProblemId Id, FixOp From, FixOp To)
+    /// <summary>문제 하나를 고칠 때 지금 값(From)과 바꿀 값(To). 둘 다 되돌리기 파일과 권한 쪽에 그대로 넘길 수 있다.
+    /// ProxyServer는 From을 읽을 때의 프록시 주소이고 다른 문제에서는 null이다.</summary>
+    internal sealed record FixPlan(ProblemId Id, FixOp From, FixOp To, string? ProxyServer = null)
     {
         public static bool CanFix(Problem p) =>
             p.CanFix && (p.Id == ProblemId.Dns || p.Id == ProblemId.Proxy || p.Id == ProblemId.AutoTuning || p.Id == ProblemId.UpdateSharing);
@@ -18,7 +19,7 @@ namespace InternetDoctor.Fixing
             try
             {
                 var (from, to) = Read(p, scanned, s);
-                return new FixPlan(p.Id, Checked(from), Checked(to));
+                return new FixPlan(p.Id, Checked(from), Checked(to), p.Id == ProblemId.Proxy ? scanned.Proxy.Server : null);
             }
             catch (Exception) { return null; }
         }
@@ -34,7 +35,7 @@ namespace InternetDoctor.Fixing
                     var candidate = new SetDnsCandidate(adapter.Id, p.Detail ?? "");
                     return (RestoreDns.Capture(adapter.Id, now), RestoreDns.Expected(candidate, now, s.IsIpv6Enabled(adapter.Id)));
                 case ProblemId.Proxy:
-                    Require(s.ReadProxyServer() == scanned.Proxy.Server);
+                    Require(s.ReadProxyServer() == scanned.Proxy.Server && UndoStore.IsStorableProxyServer(scanned.Proxy.Server));
                     return Simple(new SetProxyEnabled(false), new SetProxyEnabled(scanned.Proxy.Enabled), s);
                 case ProblemId.AutoTuning:
                     return Simple(new SetAutoTuning("normal"), new SetAutoTuning(scanned.AutoTuning.Level), s);

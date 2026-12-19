@@ -185,6 +185,79 @@ namespace InternetDoctor.Tests.Fixing
         }
 
         [Fact]
+        public async Task Proxy_does_not_use_up_one_of_the_eight_slots()
+        {
+            var dns = Enumerable.Range(10, 9).Select(i =>
+            {
+                string id = "{00000000-0000-0000-0000-0000000000" + i + "}";
+                _rig.Settings.Dns[id] = new DnsConfig(new[] { "1.1.1.1", "1.0.0.1" }, new string[0], true, false, false);
+                return Entry(Dns, "dnsset|" + id + "|dhcp|dhcp", "dnsset|" + id + "|1.1.1.1,1.0.0.1|dhcp");
+            }).ToArray();
+            _rig.Settings.ProxyEnabled = false;
+            _rig.Store.Save(new[] { Entry(Proxy, "proxy|1", "proxy|0") }.Concat(dns).ToList());
+            await _rig.Undo();
+            Assert.Equal(8, Assert.Single(_rig.Elevated.Calls).Ops.Length);
+            Assert.True(_rig.Settings.ProxyEnabled);
+            Assert.Equal(dns.Skip(8), _rig.Saved);
+        }
+
+        [Fact]
+        public async Task Proxy_comes_after_eight_others_too()
+        {
+            var dns = Enumerable.Range(10, 8).Select(i =>
+            {
+                string id = "{00000000-0000-0000-0000-0000000000" + i + "}";
+                _rig.Settings.Dns[id] = new DnsConfig(new[] { "1.1.1.1", "1.0.0.1" }, new string[0], true, false, false);
+                return Entry(Dns, "dnsset|" + id + "|dhcp|dhcp", "dnsset|" + id + "|1.1.1.1,1.0.0.1|dhcp");
+            });
+            _rig.Settings.ProxyEnabled = false;
+            _rig.Store.Save(dns.Concat(new[] { Entry(Proxy, "proxy|1", "proxy|0") }).ToList());
+            Assert.Equal(9, (await _rig.Undo()).Results.Count);
+            Assert.Empty(_rig.Saved);
+        }
+
+        [Fact]
+        public async Task Successful_undo_on_an_offline_pc_leaves_nothing_to_ask_about()
+        {
+            _rig.AllFixed();
+            _rig.Settings.Online = () => false;
+            Assert.False((await _rig.Undo()).StillOffline);
+            Assert.Empty(_rig.Saved);
+        }
+
+        [Fact]
+        public async Task Unsure_undo_on_an_offline_pc_is_reported()
+        {
+            _rig.AllFixed();
+            _rig.Settings.Online = () => false;
+            _rig.Elevated.Reply = r => r with { Finished = false };
+            Assert.True((await _rig.Undo()).StillOffline);
+        }
+
+        [Fact]
+        public async Task Proxy_is_not_turned_on_with_an_address_set_after_the_fix()
+        {
+            await _rig.Fix(Proxy);
+            var saved = _rig.Saved;
+            _rig.Settings.ProxyServer = "127.0.0.1:8080";
+            var run = await _rig.Undo();
+            Assert.Equal(new[] { (Proxy, UndoCheck.ChangedElsewhere) }, run.Skipped);
+            Assert.False(_rig.Settings.ProxyEnabled);
+            Assert.Equal(saved, _rig.Saved);
+        }
+
+        [Fact]
+        public async Task Proxy_address_set_during_the_prompt_stops_its_undo()
+        {
+            await _rig.Fix(Proxy, Sharing);
+            var saved = _rig.Saved;
+            _rig.Elevated.After = () => _rig.Settings.ProxyServer = "127.0.0.1:8080";
+            Assert.Equal(new[] { "Proxy Failed", "UpdateSharing ChangedUnmeasured" }, Show(await _rig.Undo()));
+            Assert.False(_rig.Settings.ProxyEnabled);
+            Assert.Equal(saved.Take(1), _rig.Saved);
+        }
+
+        [Fact]
         public async Task Cancel_before_the_undo_starts_throws_and_leaves_the_file()
         {
             var entries = _rig.AllFixed();

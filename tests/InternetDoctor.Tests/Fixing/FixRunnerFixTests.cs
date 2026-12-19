@@ -19,7 +19,7 @@ namespace InternetDoctor.Tests.Fixing
         readonly FixRig _rig = new FixRig();
         public void Dispose() => _rig.Dispose();
 
-        static readonly UndoEntry DnsFixed = Fixed(Dns, ToDhcp, ToCloudflare), ProxyFixed = Fixed(Proxy, "proxy|1", "proxy|0"),
+        static readonly UndoEntry DnsFixed = Fixed(Dns, ToDhcp, ToCloudflare), ProxyFixed = Fixed(Proxy, "proxy|1", "proxy|0") with { ProxyServer = "127.0.0.1:9" },
             TuningFixed = Fixed(Tuning, "autotuning|disabled", "autotuning|normal"), SharingFixed = Fixed(Sharing, "sharing|3", "sharing|0");
 
         static string[] Show(FixRun run) => run.Results.Select(r => $"{r.Id} {r.Outcome} {r.Before ?? "-"} {r.After ?? "-"}").ToArray();
@@ -376,6 +376,53 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(new[] { ProxyFixed with { Confirmed = false } }, _rig.Saved);
         }
 
+        [Theory]
+        [InlineData("fails", "works", "Improved")]
+        [InlineData("works", "works", "NoChange")]
+        [InlineData("unknown", "works", "ChangedUnmeasured")]
+        [InlineData("works", "fails", "RolledBack")]
+        [InlineData("fails", "fails", "NoChange")]
+        [InlineData("unknown", "fails", "NoChange")]
+        [InlineData("fails", "unknown", "ChangedUnmeasured")]
+        [InlineData("works", "unknown", "ChangedUnmeasured")]
+        [InlineData("unknown", "unknown", "ChangedUnmeasured")]
+        public async Task Proxy_outcome_compares_the_web_before_and_after(string before, string after, string expected)
+        {
+            _rig.Web = _ =>
+            {
+                string now = _rig.Settings.ProxyEnabled ? before : after;
+                return now == "unknown" ? throw new InvalidOperationException() : Task.FromResult(now == "works");
+            };
+            Assert.Equal(new[] { $"Proxy {expected} - -" }, Show(await _rig.Fix(Proxy)));
+            Assert.Equal(expected == "RolledBack", _rig.Settings.ProxyEnabled);
+            Assert.Equal(expected == "RolledBack" ? new UndoEntry[0] : new[] { ProxyFixed }, _rig.Saved);
+        }
+
+        [Fact]
+        public async Task Proxy_is_not_put_back_onto_an_address_the_user_just_set()
+        {
+            _rig.Web = _ =>
+            {
+                if (_rig.Settings.ProxyEnabled) return Task.FromResult(true);
+                _rig.Settings.ProxyServer = "127.0.0.1:8080";
+                return Task.FromResult(false);
+            };
+            Assert.Equal(new[] { "Proxy Failed - -" }, Show(await _rig.Fix(Proxy)));
+            Assert.False(_rig.Settings.ProxyEnabled);
+            Assert.Equal(new[] { ProxyFixed with { Confirmed = false } }, _rig.Saved);
+        }
+
+        [Fact]
+        public async Task Proxy_address_that_cannot_be_stored_fails_alone()
+        {
+            string address = "127.0.0.1:9\u0001";
+            _rig.Settings.ProxyServer = address;
+            _rig.Report = _rig.Report with { Data = _rig.Report.Data with { Pc = _rig.Report.Data.Pc with { Proxy = new ProxyInfo(true, address, false, false) } } };
+            Assert.Equal(new[] { "Proxy Failed - -", "UpdateSharing ChangedUnmeasured - -" }, Show(await _rig.Fix(Proxy, Sharing)));
+            Assert.True(_rig.Settings.ProxyEnabled);
+            Assert.Equal(new[] { SharingFixed }, _rig.Saved);
+        }
+
         [Fact]
         public async Task Proxy_without_effect_is_no_change_and_stays_fixed()
         {
@@ -555,6 +602,22 @@ namespace InternetDoctor.Tests.Fixing
             }
             Assert.Empty(_rig.Settings.Applied);
             Assert.Equal(new[] { OlderDns }, _rig.Saved);
+        }
+
+        [Fact]
+        public async Task Cancel_while_the_prompt_is_open_is_a_cut_off_run()
+        {
+            using (var cts = new CancellationTokenSource())
+            {
+                _rig.Elevated.CancelAtPrompt = cts;
+                var run = await _rig.Fix(cts.Token, Dns, Proxy);
+                Assert.Equal(new[] { "Dns Failed - -", "Proxy Failed - -" }, Show(run));
+                Assert.False(run.Declined || run.UndoSaveFailed);
+            }
+            Assert.Empty(_rig.Settings.Applied);
+            Assert.Equal(0, _rig.WebCalls);
+            Assert.Equal(new[] { DnsFixed with { Confirmed = false } }, _rig.Saved);
+            Assert.Empty(_rig.Probes.Calls);
         }
 
         [Fact]

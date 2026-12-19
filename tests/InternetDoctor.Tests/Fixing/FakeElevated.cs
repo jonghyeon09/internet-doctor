@@ -15,6 +15,8 @@ namespace InternetDoctor.Tests.Fixing
         public bool Decline;
         public Action? Before, After;
         public Func<ElevatedReply, ElevatedReply> Reply = r => r;
+        /// <summary>권한 창이 떠 있는 동안 취소되면, 진짜처럼 예외 없이 잘린 답을 준다.</summary>
+        public CancellationTokenSource? CancelAtPrompt;
 
         public FakeElevated(FakeSettings settings) { _settings = settings; }
 
@@ -22,6 +24,12 @@ namespace InternetDoctor.Tests.Fixing
         {
             Calls.Add((ops.ToArray(), wasOnline));
             Before?.Invoke();
+            if (CancelAtPrompt != null)
+            {
+                CancelAtPrompt.CancelAfter(20);
+                await Task.WhenAny(Task.Delay(Timeout.Infinite, ct));
+                return new ElevatedReply(false, false, ops.Select(o => new OpResult(o, OpStatus.Failed, false, "cancelled")).ToList(), null, "cancelled");
+            }
             ct.ThrowIfCancellationRequested();
             if (Decline) return new ElevatedReply(true, true, ops.Select(o => new OpResult(o, OpStatus.Failed, true, "declined")).ToList(), null, "declined");
             var results = await ElevatedHost.ExecuteAsync(ops, wasOnline, _settings, null, _ => Task.CompletedTask);

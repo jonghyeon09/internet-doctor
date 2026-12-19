@@ -13,7 +13,7 @@ namespace InternetDoctor.Fixing
     internal sealed record FixResult(ProblemId Id, Outcome Outcome, string? Before, string? After);
 
     /// <summary>Declined나 UndoSaveFailed면 아무것도 바꾸지 않았고 Results는 비어 있다.
-    /// StillOffline이면 끝난 뒤에 인터넷이 안 된다. 원래 안 되던 PC에서는 바꾼 것이 남아 있을 때만 true다(되돌릴지 물어볼 때).</summary>
+    /// StillOffline이면 끝난 뒤에 인터넷이 안 된다. 원래 안 되던 PC에서는 고친 것이나 확인되지 않은 변경이 남아 있을 때만 true다(되돌릴지 물어볼 때).</summary>
     internal sealed record FixRun(bool Declined, bool UndoSaveFailed, bool StillOffline,
         IReadOnlyList<FixResult> Results, IReadOnlyList<(ProblemId Id, UndoCheck Check)> Skipped);
 
@@ -71,7 +71,7 @@ namespace InternetDoctor.Fixing
         public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, CancellationToken ct) =>
             Task.Run(() => FixCoreAsync(report, chosen, ct));
 
-        /// <summary>되돌릴 수 있는 항목을 되돌린다. 한 번에 8개까지이고 나머지는 파일에 남아 다음에 되돌릴 수 있다.
+        /// <summary>되돌릴 수 있는 항목을 되돌린다. 권한이 필요한 것은 한 번에 8개까지이고 나머지는 파일에 남아 다음에 되돌릴 수 있다.
         /// 되돌린 항목의 Outcome은 ChangedUnmeasured다.</summary>
         public Task<FixRun> UndoAsync(CancellationToken ct) => Task.Run(() => UndoCoreAsync(ct));
 
@@ -89,7 +89,7 @@ namespace InternetDoctor.Fixing
 
             var existing = file.Entries.Where(e => !HasNothingToUndo(e)).ToList();
             var added = planned.Where(x => x.Plan != null).Select(x => (x.Problem, Plan: x.Plan!,
-                Entry: new UndoEntry(x.Problem.Id, x.Plan!.From.Encode(), x.Plan.To.Encode(), _now(), false))).ToList();
+                Entry: new UndoEntry(x.Problem.Id, x.Plan!.From.Encode(), x.Plan.To.Encode(), _now(), false, x.Plan.ProxyServer))).ToList();
             var during = UndoStore.Merge(existing, added.Select(a => a.Entry).ToList());
             var changes = added.Select(a =>
             {
@@ -113,8 +113,10 @@ namespace InternetDoctor.Fixing
             if (file.Unreadable) return NotSaved(NoneSkipped);
             var checks = file.Entries.Select(e => (Entry: e, Check: UndoStore.Check(e, _settings))).ToList();
             var skipped = checks.Where(x => x.Check != UndoCheck.Ready).Select(x => (x.Entry.Id, x.Check)).ToList();
-            var changes = checks.Where(x => x.Check == UndoCheck.Ready).Take(ElevatedHost.MaxOps).Select(x => new Change(x.Entry.Id,
-                FixOp.TryParse(x.Entry.RestoreOp)!, () => UndoStore.Check(x.Entry, _settings) == UndoCheck.Ready,
+            var ready = checks.Where(x => x.Check == UndoCheck.Ready).Select(x => (x.Entry, To: FixOp.TryParse(x.Entry.RestoreOp)!)).ToList();
+            var postponed = ready.Where(x => x.To.NeedsAdmin).Skip(ElevatedHost.MaxOps).ToList();
+            var changes = ready.Except(postponed).Select(x => new Change(x.Entry.Id, x.To,
+                () => UndoStore.Check(x.Entry, _settings) == UndoCheck.Ready,
                 x.Entry with { Confirmed = false }, x.Entry, null)).ToList();
             if (changes.Count == 0) return new FixRun(false, false, false, new FixResult[0], skipped);
 
@@ -170,7 +172,7 @@ namespace InternetDoctor.Fixing
             // 저장하지 못해도 확인되지 않은 항목으로 남아 되돌릴 수 있다
             TrySave(during.Select(e => changes.FirstOrDefault(c => ReferenceEquals(c.During, e)) is Change c ? c.Entry : e)
                 .Where(e => e != null).Select(e => e!).ToList());
-            bool matters = wasOnline || changes.Any(c => c.Outcome == Outcome.RolledBack || c.End != End.Untouched);
+            bool matters = wasOnline || changes.Any(c => c.Outcome == Outcome.RolledBack || c.End == End.Unsure || (isFix && c.End == End.Done));
             bool offline = matters && !await ElevatedHost.IsOnlineAsync(_settings, _wait).ConfigureAwait(false);
             return new FixRun(false, false, offline, changes.Select(Unmeasured).ToList(), skipped);
         }
@@ -216,7 +218,13 @@ namespace InternetDoctor.Fixing
             ct.ThrowIfCancellationRequested();
             bool? worked = isFix ? await WebWorksAsync(ct).ConfigureAwait(false) : null;
             ct.ThrowIfCancellationRequested();
-            if (!IsStillValid(c)) return;
+            string server;
+            try
+            {
+                if (!c.IsStillValid()) return;
+                server = _settings.ReadProxyServer();
+            }
+            catch (Exception) { return; }
             try { _settings.Apply(c.To); }
             catch (Exception e)
             {
@@ -230,21 +238,21 @@ namespace InternetDoctor.Fixing
             // 되던 웹이 끊겼는지는 취소해도 끝까지 확인한다
             try { works = await WebWorksAsync(worked == true ? CancellationToken.None : ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            if (worked == true && works != true) PutProxyBack(c);
-            else if (works != null && !ct.IsCancellationRequested) c.Finish(works.Value ? Outcome.Improved : Outcome.NoChange, End.Done);
+            if (worked == true && works == false) PutProxyBack(c, server);
+            else if (!ct.IsCancellationRequested) c.Finish(Compare(worked, works), End.Done);
         }
 
-        static bool IsStillValid(Change c)
-        {
-            try { return c.IsStillValid(); }
-            catch (Exception) { return false; }
-        }
+        /// <summary>막혀 있던 것을 확인했고 지금은 될 때만 좋아진 것이다. null은 확인하지 못한 것이다.</summary>
+        static Outcome Compare(bool? worked, bool? works) =>
+            works == null || (works == true && worked == null) ? Outcome.ChangedUnmeasured
+            : works == true && worked == false ? Outcome.Improved : Outcome.NoChange;
 
-        /// <summary>여기서 실패한 예외의 Restored는 바뀐 값으로 남았다는 뜻이므로 쓰지 않는다.</summary>
-        void PutProxyBack(Change c)
+        /// <summary>그사이 주소가 바뀌었으면 쓴 적 없는 프록시가 켜지므로 되돌리지 않는다. 여기서 실패한 예외의 Restored는 바뀐 값으로 남았다는 뜻이므로 쓰지 않는다.</summary>
+        void PutProxyBack(Change c, string server)
         {
             try
             {
+                if (_settings.ReadProxyServer() != server) throw new InvalidOperationException("proxy address changed");
                 _settings.Apply(new SetProxyEnabled(!((SetProxyEnabled)c.To).Enabled));
                 c.Finish(Outcome.RolledBack, End.Untouched);
             }

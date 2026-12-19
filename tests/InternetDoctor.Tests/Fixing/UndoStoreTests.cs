@@ -147,6 +147,63 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(new[] { Proxy }, Store.Load().Entries);
         }
 
+        static readonly UndoEntry ProxyAt = Proxy with { ProxyServer = "http=127.0.0.1:9;https=127.0.0.1:9" };
+
+        [Fact]
+        public void Proxy_address_survives_reload_and_old_rows_have_none()
+        {
+            Store.Save(new[] { ProxyAt, Tuning });
+            Assert.Equal(new[] { ProxyAt, Tuning }, Store.Load().Entries);
+            Store.Save(new[] { Proxy });
+            Assert.DoesNotContain("ProxyServer", File.ReadAllText(UndoFile)); // 예전 파일과 같은 모양
+            Assert.Equal(new[] { Proxy }, Store.Load().Entries);
+        }
+
+        [Theory]
+        [InlineData("a\\u0000b")]
+        [InlineData("a\\nb")]
+        [InlineData("a\\u0085b")]
+        [InlineData(null)] // 너무 긴 글자
+        public void Bad_proxy_address_makes_only_its_row_damaged(string? json)
+        {
+            Store.Save(new[] { Proxy with { ProxyServer = "ADDRESS" }, Tuning });
+            string text = File.ReadAllText(UndoFile);
+            Assert.Contains("ADDRESS", text);
+            WriteRaw(text.Replace("ADDRESS", json ?? new string('a', 2049)));
+            var load = Store.Load();
+            Assert.True(load.Damaged);
+            Assert.Equal(new[] { Tuning }, load.Entries);
+        }
+
+        [Fact]
+        public void Bad_proxy_address_is_not_saved()
+        {
+            Assert.Throws<ArgumentException>(() => Store.Save(new[] { Proxy with { ProxyServer = "a\nb" } }));
+            Assert.Throws<ArgumentException>(() => Store.Save(new[] { Tuning with { ProxyServer = "a" } })); // 프록시의 것이 아니다
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Proxy_with_another_address_is_ChangedElsewhere(bool confirmed)
+        {
+            var entry = ProxyAt with { Confirmed = confirmed };
+            var s = new FakeSettings { ProxyServer = ProxyAt.ProxyServer! };
+            Assert.Equal(UndoCheck.Ready, UndoStore.Check(entry, s));
+            s.ProxyServer = "127.0.0.1:8080";
+            Assert.Equal(UndoCheck.ChangedElsewhere, UndoStore.Check(entry, s));
+            Assert.Equal(UndoCheck.Ready, UndoStore.Check(entry with { ProxyServer = null }, s)); // 예전 파일
+        }
+
+        [Fact]
+        public void Merge_keeps_the_proxy_address_with_its_original()
+        {
+            var added = Proxy with { ProxyServer = "127.0.0.1:8080", Confirmed = false };
+            Assert.Equal(new[] { added }, UndoStore.Merge(new[] { ProxyAt }, new[] { added }));
+            Assert.Equal(new[] { added with { ProxyServer = ProxyAt.ProxyServer } }, UndoStore.Merge(new[] { ProxyAt with { Confirmed = false } }, new[] { added }));
+            Assert.Equal(new[] { added with { ProxyServer = null } }, UndoStore.Merge(new[] { Proxy with { Confirmed = false } }, new[] { added }));
+        }
+
         string TempFile => Path.Combine(Folder, "undo.json.tmp");
 
         [Fact]
