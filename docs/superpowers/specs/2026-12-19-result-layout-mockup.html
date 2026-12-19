@@ -1,0 +1,109 @@
+<style>
+  #frame-content { word-break: keep-all; font-family: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", sans-serif; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 1.5rem; align-items: start; }
+  .shots .card { background: transparent; border: 2px solid transparent; border-radius: 14px; padding: 10px; overflow: visible; }
+  .shots .card:hover { border-color: var(--border); transform: none; box-shadow: none; }
+  .shots .card.selected { border-color: var(--accent); background: var(--selected-bg); }
+  .cap { padding: 2px 4px 12px; }
+  .cap p { font-size: .875rem; color: var(--text-primary); opacity: .75; }
+
+  .win { --ink:#17252b; --soft:#54666e; --line:#d9e1e4; --pane:#f3f6f7; --go:#0b6b63; --slow:#b3420f; --slowbg:#fcece3; --okbg:#e2f1ee;
+    background:#fff; color:var(--ink); border:1px solid #b9c5ca; border-radius:8px; overflow:hidden; font-size:13.5px; line-height:1.5; box-shadow:0 8px 24px rgba(20,40,50,.13); }
+  .bar { display:flex; justify-content:space-between; align-items:center; padding:7px 12px; background:var(--pane); font-size:12px; color:var(--soft); }
+  .bar i { font-style:normal; letter-spacing:10px; margin-right:-10px; }
+  .in { padding:20px; }
+  .big { font-size:21px; font-weight:650; line-height:1.35; letter-spacing:-.01em; }
+  .soft { color:var(--soft); }
+  .btn { display:inline-block; background:var(--go); color:#fff; font-weight:600; border-radius:5px; padding:8px 16px; white-space:nowrap; }
+  .btn.alt { background:transparent; color:var(--ink); border:1px solid #aebbc0; }
+  .foot { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:18px; }
+  .link { color:var(--go); text-decoration:underline; text-underline-offset:3px; }
+  .box { width:17px; height:17px; border-radius:4px; background:var(--go); color:#fff; font-size:12px; line-height:17px; text-align:center; flex:none; margin-top:2px; }
+  .row { display:flex; gap:11px; padding:12px 0; border-top:1px solid var(--line); }
+  .row b { display:block; font-weight:600; }
+  .row .grow { flex:1; min-width:0; }
+  .grp { font-weight:600; margin:18px 0 7px; }
+
+  /* A */
+  .path { display:grid; grid-template-columns:auto 1fr auto 1fr auto 1fr auto; align-items:center; margin:20px 0 6px; }
+  .node { border:1.5px solid #8ea0a7; border-radius:6px; padding:7px 8px; font-weight:600; font-size:12.5px; white-space:nowrap; background:#fff; }
+  .leg { height:4px; background:var(--go); position:relative; }
+  .leg.s { height:10px; background:repeating-linear-gradient(90deg,var(--slow) 0 6px,#f0b08f 6px 11px); }
+  .leg span { position:absolute; top:24px; left:50%; transform:translateX(-50%); font-size:12px; color:var(--go); white-space:nowrap; font-weight:600; }
+  .leg.s span { color:var(--slow); top:27px; }
+  .pin { background:var(--slowbg); border-radius:6px; padding:12px 14px; margin-top:42px; }
+
+  /* C */
+  .steps { display:flex; justify-content:space-between; color:var(--soft); }
+  .track { height:5px; background:var(--line); border-radius:3px; margin:8px 0 24px; }
+  .track div { height:100%; width:33.3%; background:var(--go); border-radius:3px; }
+  .chg { display:grid; grid-template-columns:1fr auto 1fr; gap:10px; align-items:center; margin:18px 0; }
+  .chg div { background:var(--pane); border-radius:6px; padding:11px 12px; }
+  .chg div.n { background:var(--okbg); }
+  .chg b { display:block; }
+</style>
+
+<h2>검사 결과를 어떤 모습으로 보여줄까요?</h2>
+<p class="subtitle">세 시안 모두 같은 PC의 같은 결과입니다. 마음에 드는 쪽을 눌러 주세요. 수치는 예시입니다.</p>
+
+<div class="cards shots">
+
+  <div class="card" data-choice="A-구간 지도" onclick="toggleSelect(this)">
+    <div class="cap"><h3>A. 구간 지도</h3><p>어디에서 느려지는지 그림으로 먼저 보여줍니다.</p></div>
+    <div class="win">
+      <div class="bar"><span>인터넷 진단</span><i>–□×</i></div>
+      <div class="in">
+        <div class="big">PC와 공유기 사이가 느려요</div>
+        <div class="path">
+          <div class="node">내 PC</div><div class="leg s"><span>느림</span></div>
+          <div class="node">공유기</div><div class="leg"><span>정상</span></div>
+          <div class="node">통신사</div><div class="leg"><span>정상</span></div>
+          <div class="node">사이트</div>
+        </div>
+        <div class="pin"><b>와이파이 신호가 약해요</b><br>공유기에 가까이 가거나 5GHz 와이파이로 연결해 보세요.</div>
+        <div class="grp">내 PC에서 고칠 수 있는 문제 2개</div>
+        <div class="row"><div class="box">✓</div><div class="grow"><b>사이트 주소를 찾는 속도가 느려요</b><span class="soft">더 빠른 주소 서버로 바꿉니다</span></div></div>
+        <div class="row"><div class="box">✓</div><div class="grow"><b>윈도우 업데이트 공유가 회선을 써요</b><span class="soft">다른 PC로 보내는 공유를 끕니다</span></div></div>
+        <div class="foot"><span class="link">자세히</span><span class="btn">선택한 2개 고치기</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" data-choice="B-할 일 목록" onclick="toggleSelect(this)">
+    <div class="cap"><h3>B. 할 일 목록</h3><p>찾은 문제를 모두 펼쳐 놓고 한 번에 고칩니다.</p></div>
+    <div class="win">
+      <div class="bar"><span>인터넷 진단</span><i>–□×</i></div>
+      <div class="in">
+        <div class="big">느려지는 원인 3개를 찾았어요</div>
+        <div class="soft">2개는 바로 고칠 수 있고, 1개는 직접 해 주셔야 해요.</div>
+        <div class="grp">바로 고칠 수 있어요</div>
+        <div class="row"><div class="box">✓</div><div class="grow"><b>사이트 주소를 찾는 속도가 느려요</b><span class="soft">더 빠른 주소 서버로 바꿉니다</span></div><span class="link">자세히</span></div>
+        <div class="row"><div class="box">✓</div><div class="grow"><b>윈도우 업데이트 공유가 회선을 써요</b><span class="soft">다른 PC로 보내는 공유를 끕니다</span></div><span class="link">자세히</span></div>
+        <div class="grp">직접 해 주세요</div>
+        <div class="row"><div class="grow"><b>와이파이 신호가 약해요</b><span class="soft">공유기에 가까이 가거나 5GHz 와이파이로 연결해 보세요</span></div><span class="link">방법 보기</span></div>
+        <div class="foot"><span class="link">다시 검사</span><span class="btn">선택한 2개 고치기</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" data-choice="C-하나씩 안내" onclick="toggleSelect(this)">
+    <div class="cap"><h3>C. 하나씩 안내</h3><p>문제를 한 화면에 하나씩 설명하고 물어봅니다.</p></div>
+    <div class="win">
+      <div class="bar"><span>인터넷 진단</span><i>–□×</i></div>
+      <div class="in">
+        <div class="steps"><span>찾은 문제</span><span>3개 중 1번째</span></div>
+        <div class="track"><div></div></div>
+        <div class="big">사이트 주소를 찾는 속도가 느려요</div>
+        <div style="margin-top:8px">사이트를 열 때마다 주소를 물어보는 서버가 늦게 대답하고 있어요. 그래서 첫 화면이 늦게 뜹니다.</div>
+        <div class="chg">
+          <div><span class="soft">지금</span><b>통신사 서버</b>180ms</div>
+          <span>→</span>
+          <div class="n"><span class="soft">바꾸면</span><b>더 빠른 서버</b>15ms</div>
+        </div>
+        <div class="soft">언제든지 원래대로 되돌릴 수 있어요.</div>
+        <div class="foot"><span class="btn alt">건너뛰기</span><span class="btn">이 문제 고치기</span></div>
+      </div>
+    </div>
+  </div>
+
+</div>

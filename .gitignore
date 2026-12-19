@@ -1,0 +1,6 @@
+bin/
+obj/
+dist/
+.superpowers/
+TestResults/
+*.user
