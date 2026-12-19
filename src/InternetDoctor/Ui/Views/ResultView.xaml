@@ -5,85 +5,8 @@
              xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
              x:ClassModifier="internal" Focusable="False">
   <UserControl.Resources>
-    <DataTemplate x:Key="AdviceCard">
-      <Border Margin="0,0,0,10">
-        <Border.Style>
-          <Style TargetType="Border" BasedOn="{StaticResource Card}">
-            <Style.Triggers>
-              <DataTrigger Binding="{Binding IsWarning}" Value="True">
-                <Setter Property="Background" Value="{DynamicResource SlowPane}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource SlowEdge}" />
-              </DataTrigger>
-            </Style.Triggers>
-          </Style>
-        </Border.Style>
-        <StackPanel>
-          <TextBlock ui:Words.Text="{Binding Title}" Style="{StaticResource StrongText}" />
-          <TextBlock ui:Words.Text="{Binding Body}" Style="{StaticResource Text}" Margin="0,2,0,0" />
-          <StackPanel>
-            <StackPanel.Style>
-              <Style TargetType="StackPanel">
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding App}" Value="{x:Null}">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </StackPanel.Style>
-            <ui:LiveText ui:Words.Text="{Binding App.Message}" Margin="0,10,0,0">
-              <ui:LiveText.Style>
-                <Style TargetType="ui:LiveText" BasedOn="{StaticResource Text}">
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding App.Message}" Value="{x:Null}">
-                      <Setter Property="Visibility" Value="Collapsed" />
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </ui:LiveText.Style>
-            </ui:LiveText>
-            <ItemsControl ItemsSource="{Binding App.Apps}" Focusable="False" Margin="0,4,0,0">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <DockPanel Margin="0,2">
-                    <TextBlock DockPanel.Dock="Right" ui:Words.Text="{Binding Speed}" Style="{StaticResource Text}" Margin="12,0,0,0" />
-                    <TextBlock Text="{Binding Name}" Style="{StaticResource StrongText}" />
-                  </DockPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <DockPanel Margin="0,10,0,2" LastChildFill="True">
-              <Button Content="{x:Static ui:Copy.FindAppButton}" Command="{Binding DataContext.FindApp, RelativeSource={RelativeSource AncestorType=UserControl}}" ui:Focusing.OnShow="True">
-                <Button.Style>
-                  <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-                    <Style.Triggers>
-                      <DataTrigger Binding="{Binding App.IsFinding}" Value="True">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                      </DataTrigger>
-                    </Style.Triggers>
-                  </Style>
-                </Button.Style>
-              </Button>
-              <Button Content="{x:Static ui:Copy.StopButton}" IsCancel="True" Command="{Binding DataContext.Cancel, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                      Visibility="{Binding App.IsFinding, Converter={StaticResource Shown}, FallbackValue=Collapsed}" Style="{StaticResource SecondaryButton}" ui:Focusing.OnShow="True" />
-              <TextBlock ui:Words.Text="{x:Static ui:Copy.FindAppPermission}" VerticalAlignment="Center" Margin="12,0,0,0">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock" BasedOn="{StaticResource Text}">
-                    <Style.Triggers>
-                      <DataTrigger Binding="{Binding App.IsFinding}" Value="True">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                      </DataTrigger>
-                    </Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
-            </DockPanel>
-          </StackPanel>
-        </StackPanel>
-      </Border>
-    </DataTemplate>
-
     <DataTemplate x:Key="FixRow">
-      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,12">
+      <Border Padding="0,0,0,14">
         <CheckBox IsChecked="{Binding IsChecked}" Style="{StaticResource FixCheck}" AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding HelpText}">
           <StackPanel>
             <TextBlock ui:Words.Text="{Binding Title}" Style="{StaticResource StrongText}" />
@@ -101,7 +24,7 @@
     </DataTemplate>
 
     <Style x:Key="OptionalText" TargetType="TextBlock" BasedOn="{StaticResource Text}">
-      <Setter Property="Margin" Value="0,4,0,8" />
+      <Setter Property="Margin" Value="0,0,0,4" />
       <Style.Triggers>
         <Trigger Property="Text" Value="">
           <Setter Property="Visibility" Value="Collapsed" />
@@ -132,20 +55,32 @@
       </DockPanel>
     </Border>
     <ScrollViewer Style="{StaticResource Body}">
-      <StackPanel Style="{StaticResource PageContent}">
+      <Grid Style="{StaticResource FullPage}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <v:DamageNotice />
-        <TextBlock ui:Words.Text="{Binding Result.Headline}" Style="{StaticResource Heading}" />
-        <v:SegmentMap Items="{Binding Result.Segments}" Margin="0,20,0,20" />
-        <ItemsControl ItemsSource="{Binding Result.Advice}" ItemTemplate="{StaticResource AdviceCard}" Focusable="False" />
-        <TextBlock ui:Words.Text="{Binding Result.UnknownNote}" Style="{StaticResource OptionalText}" />
-        <TextBlock ui:Words.Text="{Binding Result.Speed}" Style="{StaticResource OptionalText}" />
-        <StackPanel Visibility="{Binding HasFixes, Converter={StaticResource Shown}}">
-          <TextBlock ui:Words.Text="{Binding Result.FixGroup}" Style="{StaticResource GroupHeading}" />
-          <ItemsControl ItemsSource="{Binding Result.Fixes}" ItemTemplate="{StaticResource FixRow}" Focusable="False" />
-          <TextBlock ui:Words.Text="{x:Static ui:Copy.FixPermission}" Style="{StaticResource SoftText}" Margin="0,4,0,0" />
-        </StackPanel>
-        <v:UndoOffer />
-      </StackPanel>
+        <TextBlock Grid.Row="1" ui:Words.Text="{Binding Result.Headline}" Style="{StaticResource Heading}" />
+        <v:SegmentMap Grid.Row="2" Items="{Binding Result.Segments}" Margin="0,22,0,0">
+          <v:SegmentMap.PcContent>
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding Result.PcAdvice}" ItemTemplate="{StaticResource AdviceNote}" Focusable="False" />
+              <StackPanel Visibility="{Binding HasFixes, Converter={StaticResource Shown}}" Margin="0,0,0,8">
+                <TextBlock ui:Words.Text="{Binding Result.FixGroup}" Style="{StaticResource SoftText}" Margin="0,0,0,10" />
+                <ItemsControl ItemsSource="{Binding Result.Fixes}" ItemTemplate="{StaticResource FixRow}" Focusable="False" />
+                <TextBlock ui:Words.Text="{x:Static ui:Copy.FixPermission}" Style="{StaticResource SoftText}" />
+              </StackPanel>
+            </StackPanel>
+          </v:SegmentMap.PcContent>
+          <v:SegmentMap.SiteContent>
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding Result.SiteAdvice}" ItemTemplate="{StaticResource AdviceNote}" Focusable="False" />
+              <TextBlock ui:Words.Text="{Binding Result.Speed}" Style="{StaticResource OptionalText}" />
+            </StackPanel>
+          </v:SegmentMap.SiteContent>
+        </v:SegmentMap>
+        <v:UndoOffer Grid.Row="3" />
+      </Grid>
     </ScrollViewer>
   </DockPanel>
 </UserControl>

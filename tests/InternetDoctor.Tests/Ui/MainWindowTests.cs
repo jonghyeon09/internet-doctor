@@ -148,6 +148,30 @@ namespace InternetDoctor.Tests.Ui
             Assert.Empty(errors.Lines);
         });
 
+        /// <summary>지도를 창 높이에 맞춰 늘리므로, 다 들어가는데도 스크롤 막대가 남지 않는지 본다.</summary>
+        [Theory, InlineData(true), InlineData(false)]
+        public Task The_scroll_bar_is_there_only_when_there_is_more_to_see(bool hasUndo) => WpfThread.Run(async () =>
+        {
+            foreach (var report in Reports.All())
+            {
+                var vm = Model(new StubDoctor { OnScan = (_, __, ___) => Task.FromResult(report), Undoable = () => hasUndo ? Runs.Undo(ProblemId.Dns) : Runs.Undo() });
+                var window = WpfThread.Show(vm);
+                await WpfThread.Settle();
+                void Check(string state)
+                {
+                    var body = WpfThread.Visible<ScrollViewer>(window).Single();
+                    Assert.True((body.ScrollableHeight > 0) == (body.ComputedVerticalScrollBarVisibility == Visibility.Visible),
+                        $"{state}: extent {body.ExtentHeight}, viewport {body.ViewportHeight}, min {((FrameworkElement)body.Content).MinHeight}");
+                }
+                Check("start");
+                vm.Scan.Execute();
+                await vm.Running;
+                await WpfThread.Settle();
+                Check(vm.Result!.Headline);
+                await Close(window);
+            }
+        });
+
         [Theory, InlineData(true), InlineData(false)]
         public Task Start_screen_shows_each_line_only_when_it_applies(bool applies) => WpfThread.Run(async () =>
         {

@@ -27,13 +27,19 @@
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource Text}">
-    <Setter Property="FontSize" Value="22" />
-    <Setter Property="LineHeight" Value="30" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI, Malgun Gothic" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+    <Setter Property="FontSize" Value="28" />
+    <Setter Property="LineHeight" Value="38" />
+    <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="Focusable" Value="True" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="KeyboardNavigation.IsTabStop" Value="False" />
     <Setter Property="ui:Focusing.OnShow" Value="True" />
+  </Style>
+  <Style x:Key="NoteTitle" TargetType="TextBlock" BasedOn="{StaticResource StrongText}">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="LineHeight" Value="24" />
   </Style>
   <Style x:Key="GroupHeading" TargetType="TextBlock" BasedOn="{StaticResource StrongText}">
     <Setter Property="Margin" Value="0,22,0,8" />
@@ -160,11 +166,17 @@
   <Style x:Key="Body" TargetType="ScrollViewer">
     <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
     <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="ui:StaleScrollBar.IsCleared" Value="True" />
     <Setter Property="Focusable" Value="False" />
   </Style>
   <!-- 여백은 안쪽에 두어야 스크롤할 때 글이 여백에서 잘리지 않는다 -->
   <Style x:Key="PageContent" TargetType="StackPanel">
     <Setter Property="Margin" Value="24,22,24,24" />
+  </Style>
+  <!-- 내용이 짧아도 창 끝까지 채운다 -->
+  <Style x:Key="FullPage" TargetType="Grid">
+    <Setter Property="Margin" Value="24,22,24,24" />
+    <Setter Property="MinHeight" Value="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}, Converter={x:Static ui:InsidePage.Height}}" />
   </Style>
   <Style x:Key="Foot" TargetType="Border">
     <Setter Property="DockPanel.Dock" Value="Bottom" />
@@ -179,6 +191,72 @@
     <Setter Property="Background" Value="{DynamicResource Pane}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
   </Style>
+
+  <!-- 이 프로그램이 바꾸지 않는 일의 안내 -->
+  <DataTemplate x:Key="AdviceNote">
+    <StackPanel Margin="0,0,0,12">
+      <TextBlock ui:Words.Text="{Binding Title}" Style="{StaticResource NoteTitle}" />
+      <TextBlock ui:Words.Text="{Binding Body}" Style="{StaticResource Text}" Margin="0,2,0,0" />
+      <StackPanel>
+        <StackPanel.Style>
+          <Style TargetType="StackPanel">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding App}" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </StackPanel.Style>
+        <ui:LiveText ui:Words.Text="{Binding App.Message}" Margin="0,10,0,0">
+          <ui:LiveText.Style>
+            <Style TargetType="ui:LiveText" BasedOn="{StaticResource Text}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding App.Message}" Value="{x:Null}">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </ui:LiveText.Style>
+        </ui:LiveText>
+        <ItemsControl ItemsSource="{Binding App.Apps}" Focusable="False" Margin="0,4,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <DockPanel Margin="0,2">
+                <TextBlock DockPanel.Dock="Right" ui:Words.Text="{Binding Speed}" Style="{StaticResource Text}" Margin="12,0,0,0" />
+                <TextBlock Text="{Binding Name}" Style="{StaticResource StrongText}" />
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <DockPanel Margin="0,10,0,2" LastChildFill="True">
+          <Button Content="{x:Static ui:Copy.FindAppButton}" Command="{Binding DataContext.FindApp, RelativeSource={RelativeSource AncestorType=UserControl}}" ui:Focusing.OnShow="True">
+            <Button.Style>
+              <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding App.IsFinding}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Button.Style>
+          </Button>
+          <Button Content="{x:Static ui:Copy.StopButton}" IsCancel="True" Command="{Binding DataContext.Cancel, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                  Visibility="{Binding App.IsFinding, Converter={StaticResource Shown}, FallbackValue=Collapsed}" Style="{StaticResource SecondaryButton}" ui:Focusing.OnShow="True" />
+          <TextBlock ui:Words.Text="{x:Static ui:Copy.FindAppPermission}" VerticalAlignment="Center" Margin="12,0,0,0">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Text}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding App.IsFinding}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </DockPanel>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
 
   <Style TargetType="ui:SegmentLine">
     <Setter Property="Normal" Value="{DynamicResource NormalLine}" />

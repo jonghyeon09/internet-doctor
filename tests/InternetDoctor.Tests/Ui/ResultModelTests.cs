@@ -45,6 +45,38 @@ namespace InternetDoctor.Tests.Ui
             Assert.Single(advice); // 같은 일을 두 번 말하지 않는다
         }
 
+        public static IEnumerable<object[]> Places() => new[]
+        {
+            new object[] { Reports.AppUsage(), Place.Pc },
+            new object[] { Reports.Vpn(), Place.Pc },
+            new object[] { Reports.ProfileDns(true), Place.Pc },
+            new object[] { Reports.WeakWifi(), Place.PcRouter },
+            new object[] { Reports.Cable(), Place.PcRouter },
+            new object[] { Reports.SlowRouter(true), Place.PcRouter },
+            new object[] { Reports.Offline(false, true), Place.PcRouter },
+            new object[] { Reports.SlowIsp(), Place.RouterIsp },
+            new object[] { Reports.Offline(true), Place.RouterIsp },
+            new object[] { Reports.SlowSites(), Place.IspSite },
+            new object[] { Reports.OneSlowSite(), Place.Site },
+        };
+
+        [Theory, MemberData(nameof(Places), DisableDiscoveryEnumeration = true)]
+        internal void Advice_is_shown_where_it_happens(Report r, Place place) => Assert.Equal(place, Model(r).Advice[0].Place);
+
+        [Fact]
+        public void Every_advice_is_on_the_map_once()
+        {
+            foreach (var r in Reports.All())
+            {
+                var m = Model(r);
+                var shown = m.PcAdvice.Concat(m.Segments.SelectMany(s => s.Advice)).Concat(m.SiteAdvice).ToList();
+                Assert.Equal(m.Advice.Count, shown.Count);
+                Assert.Empty(m.Advice.Except(shown));
+                Assert.Equal(m.UnknownNote == null ? 0 : 1, m.Segments.Count(s => s.Comment != null));
+                Assert.All(m.Segments.Where(s => s.Comment != null), s => Assert.Equal((LineKind.Unknown, m.UnknownNote), (s.Line, s.Comment)));
+            }
+        }
+
         [Fact]
         public void Every_problem_is_either_fixable_or_explained()
         {
@@ -114,6 +146,9 @@ namespace InternetDoctor.Tests.Ui
             var lossy = Reports.SlowRouter(true).Data;
             lossy = lossy with { Path = lossy.Path with { Gateway = new PingStats(50, 48, 48), IspHop = new PingStats(50, 47, 52), Anchor = new PingStats(50, 47, 58) } };
             Assert.Equal(Copy.UnknownAfterSlow, Model(Reports.Of(lossy)).UnknownNote);
+            var gap = Reports.SlowIsp();
+            gap = gap with { Segments = new Dictionary<Segment, SegmentStatus> { [Segment.PcRouter] = SegmentStatus.Unknown, [Segment.RouterIsp] = SegmentStatus.Slow, [Segment.IspSite] = SegmentStatus.Unknown } };
+            Assert.Equal(new[] { null, null, Copy.UnknownAfterSlow }, Model(gap).Segments.Select(s => s.Comment)); // "앞 구간이 느려서"는 느린 구간 뒤에
             Assert.Null(Model(Reports.Offline(true)).UnknownNote); // 앞이 끊긴 것으로 이미 설명된다
         }
     }
