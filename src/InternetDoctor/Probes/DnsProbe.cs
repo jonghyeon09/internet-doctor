@@ -31,16 +31,17 @@ namespace InternetDoctor.Probes
             ushort id = (ushort)((idBytes[0] << 8) | idBytes[1]);
             var query = DnsPacket.BuildQuery(id, host);
 
-            using (var udp = new UdpClient(server.AddressFamily))
-            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            UdpClient? udp = null;
+            try
             {
-                var stop = new TaskCompletionSource<bool>();
-                limit.CancelAfter(timeout);
-                using (limit.Token.Register(() => stop.TrySetResult(true)))
+                udp = new UdpClient(server.AddressFamily);
+                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    var sw = Stopwatch.StartNew();
-                    try
+                    var stop = ProbeTasks.NewSignal();
+                    limit.CancelAfter(timeout);
+                    using (limit.Token.Register(() => stop.TrySetResult(true)))
                     {
+                        var sw = Stopwatch.StartNew();
                         udp.Connect(server, port); // 연결된 UDP는 그 서버가 아닌 곳의 패킷을 받지 않는다
                         await udp.SendAsync(query, query.Length).ConfigureAwait(false);
                         while (true)
@@ -50,7 +51,7 @@ namespace InternetDoctor.Probes
                             if (first != receive)
                             {
                                 udp.Close(); // 토큰을 보지 않는 호출이므로 소켓을 닫아 끊는다
-                                receive.ContinueWith(x => { var _ = x.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                                ProbeTasks.Observe(receive);
                                 ct.ThrowIfCancellationRequested();
                                 return new QueryResult(false, true, null, null);
                             }
@@ -62,11 +63,16 @@ namespace InternetDoctor.Probes
                             return new QueryResult(true, false, sw.Elapsed.TotalMilliseconds, DnsPacket.FirstA(buf, id));
                         }
                     }
-                    catch (Exception) when (!ct.IsCancellationRequested)
-                    {
-                        return new QueryResult(false, true, null, null);
-                    }
                 }
+            }
+            catch (Exception)
+            {
+                ct.ThrowIfCancellationRequested(); // 취소와 겹친 예외는 취소로 알린다
+                return new QueryResult(false, true, null, null);
+            }
+            finally
+            {
+                udp?.Close();
             }
         }
 
@@ -96,33 +102,36 @@ namespace InternetDoctor.Probes
                 .ToList();
         }
 
-        public static async Task<DnsMeasure> MeasureAsync(DnsConfig current, CancellationToken ct)
+        public static Task<DnsMeasure> MeasureAsync(DnsConfig current, CancellationToken ct) => MeasureAsync(current, 53, ct);
+
+        /// <summary>시험용: 포트를 바꿀 수 있다.</summary>
+        internal static async Task<DnsMeasure> MeasureAsync(DnsConfig current, int port, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             var first = FirstServer(current);
             var cur = first == null
                 ? new DnsServerResult("current", 0, 0, null)
-                : await AskAllAsync("current", first, ct).ConfigureAwait(false);
+                : await AskAllAsync("current", first, port, ct).ConfigureAwait(false);
 
             bool useV4 = current.V4.Count > 0 || current.V6.Count == 0;
             var results = new List<DnsServerResult>();
             foreach (var c in PickCandidates(current))
             {
                 var address = useV4 ? c.V4[0] : c.V6[0];
-                results.Add(await AskAllAsync(c.Key, IPAddress.Parse(address), ct).ConfigureAwait(false));
+                results.Add(await AskAllAsync(c.Key, IPAddress.Parse(address), port, ct).ConfigureAwait(false));
             }
             return new DnsMeasure(cur, results);
         }
 
         /// <summary>이름 10개를 차례로 묻는다. 연속 5번 시간 초과면 멈추고 나머지는 응답 없음으로 센다.</summary>
-        static async Task<DnsServerResult> AskAllAsync(string key, IPAddress server, CancellationToken ct)
+        static async Task<DnsServerResult> AskAllAsync(string key, IPAddress server, int port, CancellationToken ct)
         {
             var times = new List<double?>();
             int streak = 0;
             foreach (var name in Names)
             {
                 if (streak >= MaxConsecutiveTimeouts) break;
-                var r = await QueryAsync(server, 53, name, TimeSpan.FromMilliseconds(QueryTimeoutMs), ct).ConfigureAwait(false);
+                var r = await QueryAsync(server, port, name, TimeSpan.FromMilliseconds(QueryTimeoutMs), ct).ConfigureAwait(false);
                 if (r.Answered) { times.Add(r.Ms); streak = 0; }
                 else if (r.TimedOut) streak++;
                 else streak = 0;

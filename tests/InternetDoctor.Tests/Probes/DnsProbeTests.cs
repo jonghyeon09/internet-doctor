@@ -84,7 +84,7 @@ namespace InternetDoctor.Tests.Probes
         }
 
         [Fact]
-        public async Task Measure_without_any_dns_server_asks_nothing_from_current()
+        public async Task Measure_throws_when_token_already_cancelled()
         {
             var cts = new CancellationTokenSource();
             var cfg = new DnsConfig(new string[0], new string[0], false, false, false);

@@ -28,19 +28,23 @@ namespace InternetDoctor.Probes
                 if (IsPrivate(b)) { ambiguous = true; continue; }
                 return (h, ambiguous);
             }
-            return (null, false);
+            return (null, ambiguous);
         }
 
         static bool IsPrivate(byte[] b) =>
             b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
 
-        public static async Task<PathMeasure> MeasureAsync(string? gateway, CancellationToken ct)
+        public static Task<PathMeasure> MeasureAsync(string? gateway, CancellationToken ct) =>
+            MeasureAsync(gateway, IPAddress.Parse(Anchor),
+                new[] { IPAddress.Parse("1.1.1.1"), IPAddress.Parse("8.8.8.8") }, ct);
+
+        /// <summary>시험용: 앵커와 온라인 확인 대상을 바꿀 수 있다.</summary>
+        internal static async Task<PathMeasure> MeasureAsync(string? gateway, IPAddress anchor, IReadOnlyList<IPAddress> onlineTargets, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var anchor = IPAddress.Parse(Anchor);
             using (var online = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                var onlineTask = CheckOnlineAsync(online.Token);
+                var onlineTask = CheckOnlineAsync(onlineTargets, online.Token);
                 try
                 {
                     var hops = await TraceAsync(anchor, ct).ConfigureAwait(false);
@@ -49,9 +53,9 @@ namespace InternetDoctor.Probes
                     var (isp, ambiguous) = PickIspHop(gw == null ? "" : gateway!, hops);
 
                     var gwTask = gw == null ? Task.FromResult(new PingStats(0, 0, null)) : SeriesAsync(gw, ct);
-                    var ispTask = isp == null ? Task.FromResult<PingStats?>(null) : SeriesAsync(IPAddress.Parse(isp), ct).ContinueWith(t => (PingStats?)t.Result, TaskContinuationOptions.ExecuteSynchronously);
+                    var ispTask = isp == null ? Task.FromResult<PingStats?>(null) : OrNullAsync(SeriesAsync(IPAddress.Parse(isp), ct));
                     var anchorTask = SeriesAsync(anchor, ct);
-                    await Task.WhenAll(gwTask, ispTask, anchorTask).ConfigureAwait(false);
+                    await Task.WhenAll(new Task[] { gwTask, ispTask, anchorTask }).ConfigureAwait(false);
                     bool isOnline = await onlineTask.ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     return new PathMeasure(gwTask.Result, ispTask.Result, ambiguous, anchorTask.Result, isOnline);
@@ -65,15 +69,13 @@ namespace InternetDoctor.Probes
             }
         }
 
-        static async Task<bool> CheckOnlineAsync(CancellationToken ct)
+        static async Task<PingStats?> OrNullAsync(Task<PingStats> series) => await series.ConfigureAwait(false);
+
+        static async Task<bool> CheckOnlineAsync(IReadOnlyList<IPAddress> targets, CancellationToken ct)
         {
             using (var done = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                var pending = new List<Task<double?>>
-                {
-                    TcpConnect.TimeAsync(IPAddress.Parse("1.1.1.1"), 443, 2000, done.Token),
-                    TcpConnect.TimeAsync(IPAddress.Parse("8.8.8.8"), 443, 2000, done.Token),
-                };
+                var pending = targets.Select(a => TcpConnect.TimeAsync(a, 443, 2000, done.Token)).ToList();
                 while (pending.Count > 0)
                 {
                     var t = await Task.WhenAny(pending).ConfigureAwait(false);
@@ -117,19 +119,32 @@ namespace InternetDoctor.Probes
         static async Task<(double? Ms, IPAddress? Address)> PingOnceAsync(IPAddress target, int? ttl, CancellationToken ct, bool acceptTtlExpired)
         {
             if (ct.IsCancellationRequested) return (null, null);
+            Ping? ping = null;
             try
             {
-                using (var ping = new Ping())
-                using (ct.Register(() => { try { ping.SendAsyncCancel(); } catch { } }))
+                ping = new Ping();
+                var options = ttl.HasValue ? new PingOptions(ttl.Value, false) : null;
+                var send = ping.SendPingAsync(target, TimeoutMs, new byte[32], options);
+                // SendAsyncCancel은 부른 스레드를 막으므로 쓰지 않는다. 취소되면 기다리기만 그만두고,
+                // 남은 핑은 스스로 끝나게 둔 뒤 그때 정리한다.
+                var stop = ProbeTasks.NewSignal();
+                using (ct.Register(() => stop.TrySetResult(true)))
                 {
-                    var options = ttl.HasValue ? new PingOptions(ttl.Value, false) : null;
-                    var reply = await ping.SendPingAsync(target, TimeoutMs, new byte[32], options).ConfigureAwait(false);
-                    if (reply.Status == IPStatus.Success) return (reply.RoundtripTime, reply.Address);
-                    if (acceptTtlExpired && reply.Status == IPStatus.TtlExpired) return (null, reply.Address);
-                    return (null, null);
+                    var first = await Task.WhenAny(send, stop.Task).ConfigureAwait(false);
+                    if (first != send)
+                    {
+                        var abandoned = ping; ping = null;
+                        ProbeTasks.AfterCompletion(send, abandoned.Dispose);
+                        return (null, null);
+                    }
                 }
+                var reply = send.Result;
+                if (reply.Status == IPStatus.Success) return (reply.RoundtripTime, reply.Address);
+                if (acceptTtlExpired && reply.Status == IPStatus.TtlExpired) return (null, reply.Address);
+                return (null, null);
             }
             catch (Exception) { return (null, null); }
+            finally { ping?.Dispose(); }
         }
     }
 }

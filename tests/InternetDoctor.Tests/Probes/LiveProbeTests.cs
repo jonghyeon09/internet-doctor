@@ -67,7 +67,7 @@ namespace InternetDoctor.Tests.Probes
             foreach (var c in m.Candidates) _out.WriteLine($"{c.Key} {c.Answered}/{c.Asked} median {c.MedianMs?.ToString("F0")}");
             Assert.InRange(m.Current.Answered, 0, m.Current.Asked);
             Assert.All(m.Candidates, c => Assert.Equal(10, c.Asked));
-            Assert.True(m.Candidates.Any(c => c.Answered >= 8));
+            Assert.Contains(m.Candidates, c => c.Answered >= 8);
         }
 
         [Fact]

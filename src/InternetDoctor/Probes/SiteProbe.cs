@@ -16,16 +16,20 @@ namespace InternetDoctor.Probes
 
         const int Attempts = 3, ConnectTimeoutMs = 2000, ResolveTimeoutMs = 3000;
 
-        public static async Task<IReadOnlyList<SiteMeasure>> MeasureAsync(CancellationToken ct)
+        public static Task<IReadOnlyList<SiteMeasure>> MeasureAsync(CancellationToken ct) => MeasureAsync(Hosts, ct);
+
+        /// <summary>시험용: 사이트 목록을 바꿀 수 있다.</summary>
+        internal static async Task<IReadOnlyList<SiteMeasure>> MeasureAsync(IReadOnlyList<string> hosts, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var tasks = Hosts.Select(h => MeasureHostAsync(h, ct)).ToList();
+            var tasks = hosts.Select(h => MeasureHostAsync(h, ct)).ToList();
             await Task.WhenAll(tasks).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             return tasks.Select(t => t.Result).ToList();
         }
 
-        /// <summary>이름 풀이 시간은 빼고 443 TCP 연결 시간만 잰다. 3번 중 2번 이상 성공해야 중앙값을 낸다.</summary>
+        /// <summary>이름 풀이 시간은 빼고 443 TCP 연결 시간만 잰다. 3번 중 2번 이상 성공해야 중앙값을 낸다
+        /// (한 번만 붙은 불안정한 사이트가 빠른 것으로 보이지 않게 하려는 의도된 규칙).</summary>
         static async Task<SiteMeasure> MeasureHostAsync(string host, CancellationToken ct)
         {
             var address = await ResolveAsync(host, ct).ConfigureAwait(false);
@@ -47,7 +51,7 @@ namespace InternetDoctor.Probes
             try
             {
                 var lookup = Dns.GetHostAddressesAsync(host);
-                var stop = new TaskCompletionSource<bool>();
+                var stop = ProbeTasks.NewSignal();
                 using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     limit.CancelAfter(ResolveTimeoutMs);
@@ -55,7 +59,7 @@ namespace InternetDoctor.Probes
                     {
                         var first = await Task.WhenAny(lookup, stop.Task).ConfigureAwait(false);
                         if (first == lookup && !lookup.IsFaulted) found = lookup.Result;
-                        else lookup.ContinueWith(x => { var _ = x.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                        else ProbeTasks.Observe(lookup);
                     }
                 }
             }
