@@ -30,7 +30,13 @@ namespace InternetDoctor.Tests.Scanning
             new ScanRunner(p, () => T0).RunAsync(confirm ?? Yes, stages ?? new Stages(), ct);
 
         /// <summary>첫 검사(Pc, Path, Dns, Sites와 건너뛰지 않았다면 Download) 뒤에 이어진 호출.</summary>
-        static string[] Tail(FakeProbes p) => p.Calls.Skip(p.Calls.Count > 4 && p.Calls[4] == "Download" ? 5 : 4).ToArray();
+        static string[] Tail(FakeProbes p)
+        {
+            Assert.True(p.Calls.Count >= 4 && p.Calls.Take(4).SequenceEqual(new[] { "Pc", "Path", "Dns", "Sites" }),
+                "first pass: " + string.Join(",", p.Calls));
+            bool firstDownload = p.Calls.Count > 4 && p.Calls[4] == "Download";
+            return p.Calls.Skip(firstDownload ? 5 : 4).ToArray();
+        }
 
         // ---- 정해진 시험 ----
 
@@ -300,7 +306,9 @@ namespace InternetDoctor.Tests.Scanning
             var r = await Run(p);
             Assert.NotEqual(Overall.Offline, r.Overall);
             Assert.DoesNotContain(SegmentStatus.Broken, r.Segments.Values);
-            Assert.Equal(0, p.Count("Download")); // 그 시점에 알던 Online은 false
+            // 사이트가 연결되므로 인터넷은 되는 것이다. 다운로드도 잰다.
+            Assert.Equal(1, p.Count("Download"));
+            Assert.Equal(200, r.Data.DownloadMbps);
         }
 
         [Fact]
@@ -311,6 +319,7 @@ namespace InternetDoctor.Tests.Scanning
             p.Sites = _ => new[] { new SiteMeasure("a", null), new SiteMeasure("b", null) };
             var r = await Run(p);
             Assert.Equal(Overall.Offline, r.Overall);
+            Assert.Equal(0, p.Count("Download"));
         }
 
         [Fact]
@@ -372,6 +381,62 @@ namespace InternetDoctor.Tests.Scanning
             p.Path = i => { cts.Cancel(); return inner(i); };
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(p, ct: cts.Token));
             Assert.Equal(0, p.Count("Dns"));
+        }
+
+        // ---- 취소와 다른 예외의 구분 ----
+
+        [Fact]
+        public async Task Timeout_style_cancellation_without_cancel_is_a_probe_failure()
+        {
+            var p = FakeProbes.From(Fakes.HealthyWired());
+            p.Path = _ => throw new TaskCanceledException();
+            p.Download = _ => throw new TaskCanceledException();
+            var r = await Run(p); // ct는 취소되지 않았다
+            Assert.Equal(1, p.Count("Download"));
+            Assert.Null(r.Data.DownloadMbps);
+            Assert.NotEqual(Overall.Offline, r.Overall); // 사이트는 연결됨
+        }
+
+        [Fact]
+        public async Task TaskCanceled_with_cancel_propagates_as_OperationCanceled()
+        {
+            var cts = new CancellationTokenSource();
+            var p = FakeProbes.From(Fakes.HealthyWired());
+            var inner = p.Path;
+            p.Path = i => { cts.Cancel(); throw new TaskCanceledException(); };
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(p, ct: cts.Token));
+            Assert.Equal(0, p.Count("Dns"));
+        }
+
+        [Fact]
+        public async Task Other_exception_caused_by_cancel_in_the_last_stage_still_cancels()
+        {
+            var cts = new CancellationTokenSource();
+            var p = FakeProbes.From(Fakes.HealthyWired());
+            var entered = new TaskCompletionSource<bool>();
+            p.Gate = async (name, ct) =>
+            {
+                if (name != "Download") return;
+                entered.SetResult(true);
+                try { await Task.Delay(Timeout.Infinite, ct); }
+                catch (OperationCanceledException) { throw new ObjectDisposedException("socket"); }
+            };
+            var run = Run(p, ct: cts.Token);
+            await entered.Task;
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WithTimeout(run));
+        }
+
+        [Fact]
+        public async Task Cancel_after_the_last_probe_with_empty_plan_still_cancels()
+        {
+            var cts = new CancellationTokenSource();
+            var p = FakeProbes.From(Fakes.HealthyWired());
+            var inner = p.Sites;
+            // 마지막 측정(다운로드)이 취소를 무시하고 정상 반환해도 보고서를 내지 않는다.
+            var dl = p.Download;
+            p.Download = i => { cts.Cancel(); return dl(i); };
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(p, ct: cts.Token));
         }
 
         static async Task<T> WithTimeout<T>(Task<T> t)

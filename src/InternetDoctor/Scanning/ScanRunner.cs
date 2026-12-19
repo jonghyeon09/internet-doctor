@@ -67,15 +67,18 @@ namespace InternetDoctor.Scanning
             foreach (var stage in Order)
                 await MeasureAsync(s, stage, confirmMeteredDownload, progress, ct);
 
+            ct.ThrowIfCancellationRequested();
             var first = ReportJudge.Build(s.ToMeasurements(), now());
             var todo = Plan(first, s);
             if (todo.Count == 0) return first;
 
             progress?.Report(ScanStage.Recheck);
             int downloadsBefore = s.DownloadsRun;
+            // 다시 잰 측정이 실패하면 첫 값을 되살리지 않고 대체값을 쓴다. 한 번만 잰 문제를 확정해 버리기 때문이다.
             foreach (var stage in Order.Where(todo.Contains))
                 await MeasureAsync(s, stage, confirmMeteredDownload, null, ct);
 
+            ct.ThrowIfCancellationRequested();
             var second = ReportJudge.Build(s.ToMeasurements(), now());
             return ReportJudge.Confirm(first, second, s.DownloadsRun > downloadsBefore);
         }
@@ -113,8 +116,8 @@ namespace InternetDoctor.Scanning
         {
             bool recheck = s.DownloadsRun > 0 || s.DownloadSkipped;
             if (recheck && (s.DownloadSkipped || s.DownloadsRun >= MaxDownloads)) return;
-            // 그 시점에 알고 있는 Online으로 정한다. 오프라인이면 첫 다운로드는 건너뛴 것으로 굳어진다.
-            if (!s.Path.Online)
+            // 사이트는 이미 쟀으므로 Path가 실패했어도 사이트가 연결되면 온라인으로 본다. 오프라인이면 첫 다운로드는 건너뛴 것으로 굳어진다.
+            if (!s.ToMeasurements().Path.Online)
             {
                 if (!recheck) s.DownloadSkipped = true;
                 return;
@@ -164,7 +167,12 @@ namespace InternetDoctor.Scanning
                 return (value, true);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception) { return (fallback, false); }
+            catch (Exception)
+            {
+                // 취소 때문에 생긴 다른 예외(IOException, ObjectDisposedException 등)는 실패가 아니라 취소다.
+                ct.ThrowIfCancellationRequested();
+                return (fallback, false);
+            }
         }
 
         /// <summary>첫 결과에서 다시 잴 단계를 고른다. 문제가 없으면 비어 있다.</summary>
