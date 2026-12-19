@@ -238,7 +238,7 @@ namespace InternetDoctor.Fixing
             // 되던 웹이 끊겼는지는 취소해도 끝까지 확인한다
             try { works = await WebWorksAsync(worked == true ? CancellationToken.None : ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            if (worked == true && works == false) PutProxyBack(c, server);
+            if (worked == true && works != true) PutProxyBack(c, server); // 되던 연결은 확인하지 못해도 되돌린다
             else if (!ct.IsCancellationRequested) c.Finish(Compare(worked, works), End.Done);
         }
 

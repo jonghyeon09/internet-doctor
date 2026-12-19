@@ -384,7 +384,7 @@ namespace InternetDoctor.Tests.Fixing
         [InlineData("fails", "fails", "NoChange")]
         [InlineData("unknown", "fails", "NoChange")]
         [InlineData("fails", "unknown", "ChangedUnmeasured")]
-        [InlineData("works", "unknown", "ChangedUnmeasured")]
+        [InlineData("works", "unknown", "RolledBack")]
         [InlineData("unknown", "unknown", "ChangedUnmeasured")]
         public async Task Proxy_outcome_compares_the_web_before_and_after(string before, string after, string expected)
         {
