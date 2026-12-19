@@ -93,7 +93,7 @@ namespace InternetDoctor.Ui
         public const string UnknownAfterSlow = "앞 구간이 느려서 그 뒤에는 확인할 수 없는 구간이 있어요. 느린 곳을 해결하고 다시 검사해 보세요.";
         public const string UnknownOrdinary = "확인할 수 없는 구간이 있어요. 검사에 답하지 않는 장비도 많아서, 그것만으로 문제라고 볼 수는 없어요.";
 
-        public static string FixGroup(int count) => $"내 PC에서 고칠 수 있는 문제 {count}개";
+        public static string FixGroup(int count) => $"고칠 수 있는 문제 {count}개";
         public static string FixButton(int selected) => selected == 0 ? "고칠 문제를 골라 주세요" : $"선택한 {selected}개 고치기";
         public const string FixPermission = "고치기를 누르면 윈도우가 권한을 물어볼 수 있어요. 바꾸기 전 값은 이 PC에 저장해 둬요.";
         public const string LaptopAddressServer = "카페나 학교 와이파이에서는 로그인 화면이 안 뜰 수 있어요. 그럴 때는 되돌리기를 누르세요";

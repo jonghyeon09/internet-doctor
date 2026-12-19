@@ -5,63 +5,95 @@
              xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
              x:ClassModifier="internal" Focusable="False">
   <UserControl.Resources>
-    <Style x:Key="NodeBox" TargetType="Border">
-      <Setter Property="BorderBrush" Value="{DynamicResource Node}" />
-      <Setter Property="BorderThickness" Value="1.5" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Padding" Value="8,7" />
+    <!-- 장비는 옆의 설명만큼 길어진다. 막대 옆의 글은 그 장비, 선 옆의 글은 그 구간의 일이다 -->
+    <Style x:Key="Device" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="MinHeight" Value="30" />
     </Style>
-    <Style x:Key="NodeText" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Style x:Key="Beside" TargetType="StackPanel">
+      <Setter Property="Margin" Value="16,3,0,3" />
     </Style>
-    <Style x:Key="LegWord" TargetType="TextBlock">
-      <!-- 선보다 글자가 길면 양옆 칸 아래까지 쓴다 -->
-      <Setter Property="Margin" Value="-32,6,-32,0" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Soft}" />
+    <Style x:Key="DeviceName" TargetType="TextBlock" BasedOn="{StaticResource StrongText}">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="LineHeight" Value="24" />
+    </Style>
+    <Style x:Key="Leg" TargetType="ContentControl">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="16,12,0,12" />
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate>
+            <StackPanel>
+              <TextBlock Text="{Binding Word}" AutomationProperties.Name="{Binding SpokenName}">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource StrongText}">
+                    <Setter Property="Foreground" Value="{DynamicResource Soft}" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Line}" Value="{x:Static ui:LineKind.Normal}"><Setter Property="Foreground" Value="{DynamicResource NormalLine}" /></DataTrigger>
+                      <DataTrigger Binding="{Binding Line}" Value="{x:Static ui:LineKind.Measuring}"><Setter Property="Foreground" Value="{DynamicResource NormalLine}" /></DataTrigger>
+                      <DataTrigger Binding="{Binding Line}" Value="{x:Static ui:LineKind.Slow}"><Setter Property="Foreground" Value="{DynamicResource Slow}" /></DataTrigger>
+                      <DataTrigger Binding="{Binding Line}" Value="{x:Static ui:LineKind.Broken}"><Setter Property="Foreground" Value="{DynamicResource Slow}" /></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <ItemsControl ItemsSource="{Binding Advice}" ItemTemplate="{StaticResource AdviceNote}" Focusable="False" />
+              <TextBlock ui:Words.Text="{Binding Comment}">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource SoftText}">
+                    <Style.Triggers>
+                      <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </StackPanel>
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
       <Style.Triggers>
-        <Trigger Property="Text" Value="">
+        <Trigger Property="Content" Value="{x:Null}">
           <Setter Property="Visibility" Value="Collapsed" />
-        </Trigger>
-        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Normal}">
-          <Setter Property="Foreground" Value="{DynamicResource NormalLine}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Slow}">
-          <Setter Property="Foreground" Value="{DynamicResource Slow}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Broken}">
-          <Setter Property="Foreground" Value="{DynamicResource Slow}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Measuring}">
-          <Setter Property="Foreground" Value="{DynamicResource NormalLine}" />
         </Trigger>
       </Style.Triggers>
     </Style>
   </UserControl.Resources>
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
-      <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="22" /><ColumnDefinition Width="*" />
     </Grid.ColumnDefinitions>
+    <!-- 창이 남으면 선이 늘어나고, 글이 많으면 글만큼 길어진다 -->
     <Grid.RowDefinitions>
-      <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="52" />
+      <RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="52" />
+      <RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="52" />
+      <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
-    <Border Grid.Column="0" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodePc}" Style="{StaticResource NodeText}" /></Border>
-    <ui:SegmentLine Grid.Column="1" Height="18" Kind="{Binding Items[0].Line, ElementName=Map, FallbackValue=Waiting}" />
-    <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource LegWord}" Text="{Binding Items[0].Word, ElementName=Map}" Tag="{Binding Items[0].Line, ElementName=Map}"
-               AutomationProperties.Name="{Binding Items[0].SpokenName, ElementName=Map}" />
-    <Border Grid.Column="2" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodeRouter}" Style="{StaticResource NodeText}" /></Border>
-    <ui:SegmentLine Grid.Column="3" Height="18" Kind="{Binding Items[1].Line, ElementName=Map, FallbackValue=Waiting}" />
-    <TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource LegWord}" Text="{Binding Items[1].Word, ElementName=Map}" Tag="{Binding Items[1].Line, ElementName=Map}"
-               AutomationProperties.Name="{Binding Items[1].SpokenName, ElementName=Map}" />
-    <Border Grid.Column="4" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodeIsp}" Style="{StaticResource NodeText}" /></Border>
-    <ui:SegmentLine Grid.Column="5" Height="18" Kind="{Binding Items[2].Line, ElementName=Map, FallbackValue=Waiting}" />
-    <TextBlock Grid.Row="1" Grid.Column="5" Style="{StaticResource LegWord}" Text="{Binding Items[2].Word, ElementName=Map}" Tag="{Binding Items[2].Line, ElementName=Map}"
-               AutomationProperties.Name="{Binding Items[2].SpokenName, ElementName=Map}" />
-    <Border Grid.Column="6" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodeSite}" Style="{StaticResource NodeText}" /></Border>
+    <Border Grid.Row="0" Style="{StaticResource Device}" />
+    <StackPanel Grid.Row="0" Grid.Column="1" Style="{StaticResource Beside}">
+      <TextBlock Text="{x:Static ui:Copy.NodePc}" Style="{StaticResource DeviceName}" />
+      <ContentPresenter Margin="0,4,0,0" Content="{Binding PcContent, ElementName=Map}" />
+    </StackPanel>
+    <ui:SegmentLine Grid.Row="1" Kind="{Binding Items[0].Line, ElementName=Map, FallbackValue=Waiting}" />
+    <ContentControl Grid.Row="1" Grid.Column="1" Content="{Binding Items[0], ElementName=Map}" Style="{StaticResource Leg}" />
+    <Border Grid.Row="2" Style="{StaticResource Device}" />
+    <StackPanel Grid.Row="2" Grid.Column="1" Style="{StaticResource Beside}">
+      <TextBlock Text="{x:Static ui:Copy.NodeRouter}" Style="{StaticResource DeviceName}" />
+    </StackPanel>
+    <ui:SegmentLine Grid.Row="3" Kind="{Binding Items[1].Line, ElementName=Map, FallbackValue=Waiting}" />
+    <ContentControl Grid.Row="3" Grid.Column="1" Content="{Binding Items[1], ElementName=Map}" Style="{StaticResource Leg}" />
+    <Border Grid.Row="4" Style="{StaticResource Device}" />
+    <StackPanel Grid.Row="4" Grid.Column="1" Style="{StaticResource Beside}">
+      <TextBlock Text="{x:Static ui:Copy.NodeIsp}" Style="{StaticResource DeviceName}" />
+    </StackPanel>
+    <ui:SegmentLine Grid.Row="5" Kind="{Binding Items[2].Line, ElementName=Map, FallbackValue=Waiting}" />
+    <ContentControl Grid.Row="5" Grid.Column="1" Content="{Binding Items[2], ElementName=Map}" Style="{StaticResource Leg}" />
+    <Border Grid.Row="6" Style="{StaticResource Device}" />
+    <StackPanel Grid.Row="6" Grid.Column="1" Style="{StaticResource Beside}">
+      <TextBlock Text="{x:Static ui:Copy.NodeSite}" Style="{StaticResource DeviceName}" />
+      <ContentPresenter Margin="0,4,0,0" Content="{Binding SiteContent, ElementName=Map}" />
+    </StackPanel>
   </Grid>
 </UserControl>

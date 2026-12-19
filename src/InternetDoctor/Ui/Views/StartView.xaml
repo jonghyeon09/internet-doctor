@@ -9,10 +9,17 @@
       <Button HorizontalAlignment="Right" Content="{x:Static ui:Copy.ScanButton}" Command="{Binding Scan}" Style="{StaticResource PrimaryButton}" />
     </Border>
     <ScrollViewer Style="{StaticResource Body}">
-      <StackPanel Style="{StaticResource PageContent}">
-        <v:DamageNotice />
-        <TextBlock ui:Words.Text="{x:Static ui:Copy.StartTitle}" Style="{StaticResource Heading}" />
-        <v:SegmentMap Margin="0,26,0,26" />
+      <Grid Style="{StaticResource FullPage}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="140" /><ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <v:DamageNotice Grid.ColumnSpan="2" />
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" ui:Words.Text="{x:Static ui:Copy.StartTitle}" Style="{StaticResource Heading}" />
+        <v:SegmentMap Grid.Row="2" Margin="0,22,0,0" />
+        <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,25,0,0">
         <TextBlock ui:Words.Text="{x:Static ui:Copy.StartPromise}" Style="{StaticResource Text}" />
         <TextBlock ui:Words.Text="{x:Static ui:Copy.StartPrivacy}" Style="{StaticResource SoftText}" Margin="0,12,0,0" />
         <TextBlock ui:Words.Text="{Binding LocationText}" Margin="0,12,0,0">
@@ -26,8 +33,7 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
-        <v:UndoOffer />
-        <TextBlock ui:Words.Text="{Binding AdapterText}" Margin="0,24,0,0">
+        <TextBlock ui:Words.Text="{Binding AdapterText}" Margin="0,12,0,0">
           <TextBlock.Style>
             <Style TargetType="TextBlock" BasedOn="{StaticResource SoftText}">
               <Style.Triggers>
@@ -38,7 +44,9 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
-      </StackPanel>
+        </StackPanel>
+        <v:UndoOffer Grid.Row="3" Grid.ColumnSpan="2" />
+      </Grid>
     </ScrollViewer>
   </DockPanel>
 </UserControl>
