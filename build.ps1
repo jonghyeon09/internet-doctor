@@ -5,6 +5,8 @@
 $ErrorActionPreference = 'Stop'
 $maxBytes = 10MB
 $exeName = 'InternetDoctor.exe'
+$productName = -join [char[]](0xC778, 0xD130, 0xB137, 0x20, 0xC9C4, 0xB2E8) # the Korean name of the app
+$productVersion = '1.0.0'
 $project = Join-Path $PSScriptRoot 'src\InternetDoctor'
 $tests = Join-Path $PSScriptRoot 'tests\InternetDoctor.Tests'
 $dist = Join-Path $PSScriptRoot 'dist'
@@ -52,14 +54,21 @@ foreach ($private in $env:USERPROFILE, $PSScriptRoot) {
     if ($private -and (Test-Contains $bytes $private)) { throw 'The Release exe contains a folder path of this PC.' }
 }
 
-if (-not (Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
-Copy-Item -LiteralPath $built -Destination $target
+if ($bytes.Length -ge $maxBytes) { throw "$exeName is $($bytes.Length) bytes. It must be smaller than $maxBytes." }
 
-$files = @(Get-ChildItem -LiteralPath $dist -Recurse -Force)
-if ($files.Count -ne 1 -or $files[0].FullName -ne $target) {
-    throw "dist must hold only $exeName, but there is more in it. Move the rest away yourself; this script does not delete it."
+$info = [Diagnostics.FileVersionInfo]::GetVersionInfo($built)
+if ($info.ProductName -ne $productName -or $info.ProductVersion -ne $productVersion) {
+    throw "The exe says it is '$($info.ProductName)' $($info.ProductVersion), not '$productName' $productVersion."
 }
-if ($files[0].Length -ge $maxBytes) { throw "$exeName is $($files[0].Length) bytes. It must be smaller than $maxBytes." }
+if (-not [string]::IsNullOrWhiteSpace($info.CompanyName)) { throw 'The company name of the exe must be empty.' }
+
+if (-not (Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
+if (Get-ChildItem -LiteralPath $dist -Force) {
+    throw "There is something else in dist. Move it away yourself; this script does not delete it. No new $exeName was put there."
+}
+
+# Every check is done. Only now does the file get into dist.
+Copy-Item -LiteralPath $built -Destination $target
 
 # Not Get-FileHash: it is missing when 5.1 is started from a newer PowerShell.
 $sha = [Security.Cryptography.SHA256]::Create()
@@ -67,5 +76,5 @@ try { $hash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes(
 
 Write-Host ''
 Write-Host "File:    $target"
-Write-Host "Size:    $($files[0].Length) bytes"
+Write-Host "Size:    $($bytes.Length) bytes"
 Write-Host "SHA-256: $hash"
