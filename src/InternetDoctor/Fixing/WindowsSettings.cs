@@ -57,6 +57,7 @@ namespace InternetDoctor.Fixing
         }
 
         public bool ReadProxyEnabled() => PcStateProbe.ReadProxy().Enabled;
+        public string ReadProxyServer() => PcStateProbe.ReadProxy().Server;
 
         public Task<bool> IsOnlineAsync() => OnlineCheck.IsOnlineAsync();
 

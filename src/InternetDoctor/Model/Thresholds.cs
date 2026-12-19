@@ -19,5 +19,8 @@ namespace InternetDoctor.Model
         public const double UsageMbps = 5;
         public const double WifiSignal = 50;
         public const double CableMbps = 100;
+        public const double DnsImprovedRatio = 0.3;
+        public const double DnsImprovedMs = 20;
+        public const double DownloadImprovedRatio = 0.2;
     }
 }

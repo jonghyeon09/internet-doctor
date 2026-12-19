@@ -13,7 +13,8 @@ namespace InternetDoctor.Fixing
     {
         public const string AppUsageOp = "app-usage";
         internal const int Finished = 0, BadArguments = 2, NotConnected = 3; // 종료 코드
-        const int MaxOps = 8, OnlineChecks = 3;
+        internal const int MaxOps = 8;
+        const int OnlineChecks = 3;
         static readonly TimeSpan OnlineInterval = TimeSpan.FromSeconds(3), ConnectLimit = TimeSpan.FromSeconds(10), DrainLimit = TimeSpan.FromSeconds(5);
 
         public static int Run(string[] args)
@@ -124,7 +125,8 @@ namespace InternetDoctor.Fixing
             catch (Exception) { return false; }
         }
 
-        static async Task<bool> IsOnlineAsync(ISettings s, Func<TimeSpan, Task> wait)
+        /// <summary>잠깐 끊긴 것일 수 있어 몇 번 다시 확인한다.</summary>
+        internal static async Task<bool> IsOnlineAsync(ISettings s, Func<TimeSpan, Task> wait)
         {
             for (int i = 0; i < OnlineChecks; i++)
             {

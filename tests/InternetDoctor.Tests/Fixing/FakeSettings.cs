@@ -17,6 +17,7 @@ namespace InternetDoctor.Tests.Fixing
         public string AutoTuning = "normal";
         public int? SharingMode = 1;
         public bool ProxyEnabled;
+        public string ProxyServer = "";
         public bool Ipv6Enabled = true;
         public bool Unreadable;
         public Action<FixOp>? BeforeApply;
@@ -32,6 +33,7 @@ namespace InternetDoctor.Tests.Fixing
         public string ReadAutoTuning() => Read(() => AutoTuning);
         public int? ReadSharingMode() => Read(() => SharingMode);
         public bool ReadProxyEnabled() => Read(() => ProxyEnabled);
+        public string ReadProxyServer() => Read(() => ProxyServer);
         public Task<bool> IsOnlineAsync() { OnlineChecks++; return Task.FromResult(Online()); }
 
         public void Apply(FixOp op)

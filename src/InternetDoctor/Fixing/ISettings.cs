@@ -14,6 +14,8 @@ namespace InternetDoctor.Fixing
         string ReadAutoTuning();
         int? ReadSharingMode();
         bool ReadProxyEnabled();
+        /// <summary>설정에 적힌 프록시 주소 그대로. 정하지 않았으면 빈 글자.</summary>
+        string ReadProxyServer();
         /// <summary>바꾸고 다시 읽어 확인한다. 실패하면 처음 값으로 돌려놓기를 시도한 뒤 SettingChangeException을 던진다.</summary>
         void Apply(FixOp op);
         Task<bool> IsOnlineAsync();

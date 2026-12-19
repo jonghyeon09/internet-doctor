@@ -32,15 +32,32 @@ namespace InternetDoctor.Fixing
 
         string PathOf(string name) => Path.Combine(_folder, name);
         string UndoFile => PathOf("undo.json");
+        string TempFile => PathOf("undo.json.tmp");
 
-        /// <summary>파일을 바꾸거나 지우지 않는다. 파일이 없으면 비어 있는 것이고 손상이 아니다.</summary>
+        /// <summary>파일을 바꾸거나 지우지 않는다. 파일이 없으면 비어 있는 것이고 손상이 아니다.
+        /// 바꿔 넣다가 멈추면 undo.json 없이 임시 파일만 남을 수 있으므로, 그때 끝까지 쓴 임시 파일이 있으면 그것을 읽는다.</summary>
         public UndoLoad Load()
         {
             byte[]? content;
-            try { content = ReadFile(); }
+            bool isTemp = false;
+            try
+            {
+                content = ReadFile(UndoFile);
+                if (content == null)
+                {
+                    content = ReadFile(TempFile);
+                    isTemp = true;
+                }
+            }
             catch (Exception) { return new UndoLoad(None, false, Unreadable: true); }
             if (content == null) return new UndoLoad(None, false);
 
+            var load = Read(content);
+            return isTemp && load.Damaged ? new UndoLoad(None, false) : load; // 쓰다 만 임시 파일
+        }
+
+        static UndoLoad Read(byte[] content)
+        {
             var rows = Parse(content);
             if (rows == null) return new UndoLoad(None, true);
             var entries = rows.Select(ToEntry).ToList();
@@ -48,11 +65,11 @@ namespace InternetDoctor.Fixing
         }
 
         /// <summary>없으면 null. 백신 등이 잠깐 잡고 있을 수 있어 몇 번 다시 연다.</summary>
-        byte[]? ReadFile()
+        static byte[]? ReadFile(string path)
         {
             for (int attempt = 1; ; attempt++)
             {
-                try { return File.ReadAllBytes(UndoFile); }
+                try { return File.ReadAllBytes(path); }
                 catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException) { return null; }
                 catch (Exception e) when (attempt < OpenAttempts && (e is IOException || e is UnauthorizedAccessException)) { Thread.Sleep(OpenRetryMs); }
             }
@@ -81,14 +98,15 @@ namespace InternetDoctor.Fixing
             if (existing.Unreadable) throw new IOException("undo file cannot be read now");
 
             Directory.CreateDirectory(_folder);
-            string temp = PathOf("undo.json.tmp");
-            using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            // 임시 파일에만 남은 항목을 새로 쓰다가 잃지 않게 먼저 제자리로 옮긴다
+            if (existing.Entries.Count > 0 && !File.Exists(UndoFile)) File.Move(TempFile, UndoFile);
+            using (var file = new FileStream(TempFile, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 Serializer().WriteObject(file, entries.Select(ToRow).ToList());
                 file.Flush(true); // 바꿔 넣기 전에 디스크까지 쓴다
             }
-            if (File.Exists(UndoFile)) File.Replace(temp, UndoFile, existing.Damaged ? FreeDamagedPath() : null);
-            else File.Move(temp, UndoFile);
+            if (File.Exists(UndoFile)) File.Replace(TempFile, UndoFile, existing.Damaged ? FreeDamagedPath() : null);
+            else File.Move(TempFile, UndoFile);
         }
 
         string FreeDamagedPath()
@@ -105,7 +123,7 @@ namespace InternetDoctor.Fixing
             var merged = existing.ToList();
             foreach (var entry in added)
             {
-                int same = merged.FindIndex(e => Target(e).Equals(Target(entry)));
+                int same = merged.FindIndex(e => IsSameTarget(e, entry));
                 if (same < 0) merged.Add(entry);
                 else merged[same] = Continues(merged[same], entry) ? entry with { RestoreOp = merged[same].RestoreOp } : entry;
             }
@@ -114,6 +132,9 @@ namespace InternetDoctor.Fixing
 
         static bool Continues(UndoEntry old, UndoEntry added) =>
             !old.Confirmed || (FixOp.TryParse(old.AppliedOp)?.Encode() is string applied && applied == FixOp.TryParse(added.RestoreOp)?.Encode());
+
+        /// <summary>같은 설정(DNS는 같은 어댑터)의 항목인지.</summary>
+        public static bool IsSameTarget(UndoEntry a, UndoEntry b) => Target(a).Equals(Target(b));
 
         static (ProblemId, string?) Target(UndoEntry e) => (e.Id, (FixOp.TryParse(e.RestoreOp) as RestoreDns)?.AdapterId);
 

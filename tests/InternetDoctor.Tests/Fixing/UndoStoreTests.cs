@@ -147,6 +147,62 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(new[] { Proxy }, Store.Load().Entries);
         }
 
+        string TempFile => Path.Combine(Folder, "undo.json.tmp");
+
+        [Fact]
+        public void Complete_temp_file_is_used_when_the_replace_was_cut_off()
+        {
+            Store.Save(new[] { Proxy, Tuning });
+            File.Move(UndoFile, TempFile);
+            var load = Store.Load();
+            Assert.Equal(new[] { Proxy, Tuning }, load.Entries);
+            Assert.False(load.Damaged);
+            Assert.False(load.Unreadable);
+            Assert.False(File.Exists(UndoFile)); // 읽기는 파일을 바꾸지 않는다
+
+            Store.Save(new[] { Tuning });
+            Assert.Equal(new[] { Tuning }, Store.Load().Entries);
+            Assert.Equal(new[] { "undo.json" }, Directory.GetFiles(Folder).Select(Path.GetFileName));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("[{\"Id\":\"Proxy\",\"RestoreOp\":\"proxy|1\",")]
+        [InlineData("[{\"Id\":\"Proxy\"}]")]
+        public void Incomplete_temp_file_is_ignored(string text)
+        {
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(TempFile, text);
+            var load = Store.Load();
+            Assert.Empty(load.Entries);
+            Assert.False(load.Damaged);
+            Assert.False(load.Unreadable);
+            Store.Save(new[] { Proxy });
+            Assert.Equal(new[] { Proxy }, Store.Load().Entries);
+        }
+
+        [Fact]
+        public void Temp_file_that_cannot_be_opened_is_not_taken_for_an_empty_one()
+        {
+            Store.Save(new[] { Proxy });
+            File.Move(UndoFile, TempFile);
+            using (new FileStream(TempFile, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.True(Store.Load().Unreadable);
+            Assert.Equal(new[] { Proxy }, Store.Load().Entries);
+        }
+
+        [Fact]
+        public void Temp_file_is_ignored_while_the_real_file_exists()
+        {
+            Store.Save(new[] { Tuning });
+            File.Copy(UndoFile, TempFile);
+            Store.Save(new[] { Proxy });
+            File.WriteAllText(TempFile, "[]");
+            Assert.Equal(new[] { Proxy }, Store.Load().Entries);
+            WriteRaw("broken");
+            Assert.True(Store.Load().Damaged);
+        }
+
         [Fact]
         public void Entries_that_could_not_be_loaded_again_are_refused_and_the_file_stays()
         {

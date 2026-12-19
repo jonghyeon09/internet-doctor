@@ -32,10 +32,10 @@ namespace InternetDoctor.Judging
 
         static Problem? Guide(ProblemId id, bool present) => present ? new Problem(id, false, false, null) : null;
 
-        static bool IsDead(DnsServerResult r) =>
+        internal static bool IsDead(DnsServerResult r) =>
             r.Asked > 0 && (double)r.Answered / r.Asked <= 1 - Thresholds.DnsDeadRatio;
 
-        static bool Usable(DnsServerResult r) =>
+        internal static bool Usable(DnsServerResult r) =>
             r.Asked > 0 && r.MedianMs != null && (double)r.Answered / r.Asked > Thresholds.DnsDeadRatio;
 
         static Problem? DnsProblem(Measurements m)
