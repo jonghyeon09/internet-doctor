@@ -19,6 +19,9 @@ namespace InternetDoctor.Tests.Fixing
         public bool ProxyEnabled;
         public bool Ipv6Enabled = true;
         public bool Unreadable;
+        public Action<FixOp>? BeforeApply;
+        public Func<bool> Online = () => true;
+        public int OnlineChecks;
         public readonly List<FixOp> Applied = new List<FixOp>();
 
         T Read<T>(Func<T> value) => Unreadable ? throw new InvalidOperationException("unreadable") : value();
@@ -29,11 +32,12 @@ namespace InternetDoctor.Tests.Fixing
         public string ReadAutoTuning() => Read(() => AutoTuning);
         public int? ReadSharingMode() => Read(() => SharingMode);
         public bool ReadProxyEnabled() => Read(() => ProxyEnabled);
-        public Task<bool> IsOnlineAsync() => Task.FromResult(true);
+        public Task<bool> IsOnlineAsync() { OnlineChecks++; return Task.FromResult(Online()); }
 
         public void Apply(FixOp op)
         {
             Applied.Add(op);
+            BeforeApply?.Invoke(op); // 여기서 던지면 아래는 바뀌지 않는다
             switch (op)
             {
                 case SetDnsCandidate c: Store(RestoreDns.Expected(c, Dns[c.AdapterId], Ipv6Enabled)); break;
