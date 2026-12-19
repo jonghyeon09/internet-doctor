@@ -1,0 +1,67 @@
+<UserControl x:Class="InternetDoctor.Ui.Views.SegmentMap" x:Name="Map"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:InternetDoctor.Ui"
+             xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
+             x:ClassModifier="internal" Focusable="False">
+  <UserControl.Resources>
+    <Style x:Key="NodeBox" TargetType="Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource Node}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="8,7" />
+    </Style>
+    <Style x:Key="NodeText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style x:Key="LegWord" TargetType="TextBlock">
+      <!-- 선보다 글자가 길면 양옆 칸 아래까지 쓴다 -->
+      <Setter Property="Margin" Value="-32,6,-32,0" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Soft}" />
+      <Style.Triggers>
+        <Trigger Property="Text" Value="">
+          <Setter Property="Visibility" Value="Collapsed" />
+        </Trigger>
+        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Normal}">
+          <Setter Property="Foreground" Value="{DynamicResource NormalLine}" />
+        </Trigger>
+        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Slow}">
+          <Setter Property="Foreground" Value="{DynamicResource Slow}" />
+        </Trigger>
+        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Broken}">
+          <Setter Property="Foreground" Value="{DynamicResource Slow}" />
+        </Trigger>
+        <Trigger Property="Tag" Value="{x:Static ui:LineKind.Measuring}">
+          <Setter Property="Foreground" Value="{DynamicResource NormalLine}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </UserControl.Resources>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+      <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <Border Grid.Column="0" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodePc}" Style="{StaticResource NodeText}" /></Border>
+    <ui:SegmentLine Grid.Column="1" Height="18" Kind="{Binding Items[0].Line, ElementName=Map, FallbackValue=Waiting}" />
+    <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource LegWord}" Text="{Binding Items[0].Word, ElementName=Map}" Tag="{Binding Items[0].Line, ElementName=Map}"
+               AutomationProperties.Name="{Binding Items[0].SpokenName, ElementName=Map}" />
+    <Border Grid.Column="2" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodeRouter}" Style="{StaticResource NodeText}" /></Border>
+    <ui:SegmentLine Grid.Column="3" Height="18" Kind="{Binding Items[1].Line, ElementName=Map, FallbackValue=Waiting}" />
+    <TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource LegWord}" Text="{Binding Items[1].Word, ElementName=Map}" Tag="{Binding Items[1].Line, ElementName=Map}"
+               AutomationProperties.Name="{Binding Items[1].SpokenName, ElementName=Map}" />
+    <Border Grid.Column="4" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodeIsp}" Style="{StaticResource NodeText}" /></Border>
+    <ui:SegmentLine Grid.Column="5" Height="18" Kind="{Binding Items[2].Line, ElementName=Map, FallbackValue=Waiting}" />
+    <TextBlock Grid.Row="1" Grid.Column="5" Style="{StaticResource LegWord}" Text="{Binding Items[2].Word, ElementName=Map}" Tag="{Binding Items[2].Line, ElementName=Map}"
+               AutomationProperties.Name="{Binding Items[2].SpokenName, ElementName=Map}" />
+    <Border Grid.Column="6" Style="{StaticResource NodeBox}"><TextBlock Text="{x:Static ui:Copy.NodeSite}" Style="{StaticResource NodeText}" /></Border>
+  </Grid>
+</UserControl>

@@ -1,0 +1,44 @@
+<UserControl x:Class="InternetDoctor.Ui.Views.StartView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:InternetDoctor.Ui"
+             xmlns:v="clr-namespace:InternetDoctor.Ui.Views"
+             x:ClassModifier="internal" Focusable="False">
+  <DockPanel>
+    <Border Style="{StaticResource Foot}">
+      <Button HorizontalAlignment="Right" Content="{x:Static ui:Copy.ScanButton}" Command="{Binding Scan}" Style="{StaticResource PrimaryButton}" />
+    </Border>
+    <ScrollViewer Style="{StaticResource Body}">
+      <StackPanel Style="{StaticResource PageContent}">
+        <v:DamageNotice />
+        <TextBlock ui:Words.Text="{x:Static ui:Copy.StartTitle}" Style="{StaticResource Heading}" />
+        <v:SegmentMap Margin="0,26,0,26" />
+        <TextBlock ui:Words.Text="{x:Static ui:Copy.StartPromise}" Style="{StaticResource Text}" />
+        <TextBlock ui:Words.Text="{x:Static ui:Copy.StartPrivacy}" Style="{StaticResource SoftText}" Margin="0,12,0,0" />
+        <TextBlock ui:Words.Text="{Binding LocationText}" Margin="0,12,0,0">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource SoftText}">
+              <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <v:UndoOffer />
+        <TextBlock ui:Words.Text="{Binding AdapterText}" Margin="0,24,0,0">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource SoftText}">
+              <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

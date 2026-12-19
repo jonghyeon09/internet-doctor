@@ -243,7 +243,7 @@ IsAnswer: 같은 id의 응답 true, 다른 id false, 12바이트 미만 false, R
 
 정한 값:
 - 사용 어댑터: `GetBestInterface(1.1.1.1)`. 이것이 VPN이면 `VpnActive=true`로 하고 `Adapter`는 게이트웨이가 있는 물리 어댑터로 잡는다. VPN 판정: ifType 23(PPP)·131(tunnel), 또는 하드웨어가 아니고 설명이 `Hyper-V Virtual Ethernet`으로 시작하지 않음.
-- 직접 지정한 DNS: `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{guid}`(IPv6는 `Tcpip6`)의 `NameServer`가 비어 있지 않음. 암호화 DNS: `Dnscache\InterfaceSpecificParameters\{guid}\DohInterfaceSettings` 아래 하위 키 존재.
+- 직접 지정한 DNS: `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{guid}`(IPv6는 `Tcpip6`)의 `NameServer`나 `ProfileNameServer`가 비어 있지 않음(뒤의 것은 네트워크 프로필마다 정한 것이라 안내만 한다). 암호화 DNS: `Dnscache\InterfaceSpecificParameters\{guid}\DohInterfaceSettings` 아래 하위 키 존재.
 - IPv6 DNS를 쓰는지 볼 때 윈도우 기본값인 `fec0:0:0:ffff::1~3`은 없는 것으로 친다.
 - 프록시: `HKCU\...\Internet Settings`의 `ProxyEnable`, `ProxyServer`. `http=...;https=...` 형식은 https를 우선한다. TCP 연결 2초로 `Reachable`. 정책: `HKLM`·`HKCU` `Software\Policies\...\Internet Settings`에 같은 값이 있음.
 - 자동 조정, 업데이트 공유, 1Gbps 지원: "확인해 둔 사실"의 CIM 클래스를 `System.Management`로 읽는다. 실패하면 `"unknown"`, `null`, `false`. 공유 정책: `HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization`에 `DODownloadMode`가 있음.

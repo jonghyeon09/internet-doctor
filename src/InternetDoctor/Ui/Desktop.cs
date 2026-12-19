@@ -1,0 +1,87 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using InternetDoctor.Fixing;
+using InternetDoctor.Model;
+using InternetDoctor.Probes;
+using Microsoft.Win32;
+
+namespace InternetDoctor.Ui
+{
+    /// <summary>보통 실행. 진짜 측정과 설정을 화면에 잇고 창을 띄운다.</summary>
+    internal static class Desktop
+    {
+        const string InstanceName = @"Local\InternetDoctor-window";
+        const int Failed = 1;
+
+        public static int Run()
+        {
+            try
+            {
+                var instance = SingleInstance.TryStart(InstanceName, out bool isUnreachable);
+                if (instance == null)
+                {
+                    if (isUnreachable) MessageBox.Show(Copy.AlreadyOpen, Copy.AppTitle);
+                    return 0;
+                }
+                using (instance)
+                {
+                    var app = CreateApplication();
+                    var owner = IntPtr.Zero;
+                    var doctor = new Doctor(new WindowsProbes(), new WindowsSettings(), new ElevatedClient(() => owner), new UndoStore(UndoFolder), WebCheck.WorksAsync, new LastReportFile(UndoFolder, ReportText.Build), AdapterProbe.HasWifi);
+                    var model = new MainViewModel(doctor, (r, changed) => ReportText.Build(r, changed), CopyText, OpenLink);
+                    // 닫기로 한 뒤에는 설정을 바꿀 수 없으므로 새로 실행해도 된다
+                    var window = new MainWindow(model, instance.Dispose);
+                    owner = new WindowInteropHelper(window).EnsureHandle();
+                    ShowErrors(app, model);
+                    app.SessionEnding += (_, e) => e.Cancel = !model.CanClose;
+                    instance.Listen(() => window.Dispatcher.BeginInvoke(new Action(window.BringToFront)));
+                    app.Startup += async (_, __) => await model.StartAsync();
+                    return app.Run(window);
+                }
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(Copy.CannotStart, Copy.AppTitle);
+                return Failed;
+            }
+        }
+
+        static string UndoFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InternetDoctor");
+
+        /// <summary>모양과 색은 화면들이 만들어지기 전에 있어야 하므로 프로그램에 둔다.</summary>
+        internal static Application CreateApplication()
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            app.Resources.MergedDictionaries.Add(CurrentPalette());
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/InternetDoctor;component/Ui/Theme.xaml", UriKind.Relative) });
+            UserPreferenceChangedEventHandler changed = (_, __) =>
+                app.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => SetPalette(app, CurrentPalette())));
+            SystemEvents.UserPreferenceChanged += changed;
+            app.Exit += (_, __) => SystemEvents.UserPreferenceChanged -= changed;
+            return app;
+        }
+
+        internal static void SetPalette(Application app, ResourceDictionary palette) => app.Resources.MergedDictionaries[0] = palette;
+
+        static ResourceDictionary CurrentPalette() =>
+            SystemParameters.HighContrast ? Palette.HighContrast(Palette.SystemTheme.Current) : Palette.Light();
+
+        /// <summary>명령 밖(그리기 등)에서 난 오류도 조용히 끝내지 않고 알린 뒤 계속한다.</summary>
+        static void ShowErrors(Application app, MainViewModel model) => app.DispatcherUnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            model.ShowUnexpected();
+        };
+
+        static void CopyText(string text) => Clipboard.SetDataObject(text, true);
+
+        static void OpenLink(string address)
+        {
+            using (Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })) { }
+        }
+    }
+}

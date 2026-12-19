@@ -1,0 +1,190 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:InternetDoctor.Ui">
+  <!-- 색은 Palette에 있고 고대비에서 바뀌므로 모두 DynamicResource로 쓴다 -->
+  <BooleanToVisibilityConverter x:Key="Shown" />
+
+  <Style x:Key="FocusRing">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Margin="-4" RadiusX="7" RadiusY="7" Stroke="{DynamicResource Ink}" StrokeThickness="2" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 글 -->
+  <Style x:Key="Text" TargetType="TextBlock">
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="LineHeight" Value="21" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style x:Key="SoftText" TargetType="TextBlock" BasedOn="{StaticResource Text}">
+    <Setter Property="Foreground" Value="{DynamicResource Soft}" />
+  </Style>
+  <Style x:Key="StrongText" TargetType="TextBlock" BasedOn="{StaticResource Text}">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource Text}">
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="LineHeight" Value="30" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="KeyboardNavigation.IsTabStop" Value="False" />
+    <Setter Property="ui:Focusing.OnShow" Value="True" />
+  </Style>
+  <Style x:Key="GroupHeading" TargetType="TextBlock" BasedOn="{StaticResource StrongText}">
+    <Setter Property="Margin" Value="0,22,0,8" />
+  </Style>
+
+  <!-- 단추 -->
+  <Style x:Key="ButtonBase" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5">
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
+    <Setter Property="Background" Value="{DynamicResource Go}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Go}" />
+    <Setter Property="Foreground" Value="{DynamicResource GoText}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource GoHover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GoHover}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Background" Value="{DynamicResource Off}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+        <Setter Property="Foreground" Value="{DynamicResource OffText}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
+    <Setter Property="Background" Value="{DynamicResource Page}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Node}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource Pane}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+        <Setter Property="Foreground" Value="{DynamicResource OffText}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="LinkButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+    <Setter Property="Foreground" Value="{DynamicResource Link}" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="Transparent">
+            <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" TextDecorations="Underline" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Foreground" Value="{DynamicResource OffText}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style x:Key="FixCheck" TargetType="CheckBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border x:Name="Box" Width="18" Height="18" Margin="0,2,12,0" VerticalAlignment="Top" CornerRadius="4" BorderThickness="1.5"
+                    BorderBrush="{DynamicResource Node}" Background="{DynamicResource Page}">
+              <Path x:Name="Mark" Data="M 3,7.5 L 6.2,10.7 L 12,4.3" Stroke="{DynamicResource GoText}" StrokeThickness="2" Visibility="Hidden" />
+            </Border>
+            <ContentPresenter Grid.Column="1" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource Go}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Go}" />
+              <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Ink}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Busy" TargetType="ProgressBar">
+    <Setter Property="IsIndeterminate" Value="True" />
+    <Setter Property="Height" Value="4" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="{DynamicResource Line}" />
+    <Setter Property="Foreground" Value="{DynamicResource Go}" />
+  </Style>
+
+  <!-- 배치 -->
+  <Style x:Key="Body" TargetType="ScrollViewer">
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="Focusable" Value="False" />
+  </Style>
+  <!-- 여백은 안쪽에 두어야 스크롤할 때 글이 여백에서 잘리지 않는다 -->
+  <Style x:Key="PageContent" TargetType="StackPanel">
+    <Setter Property="Margin" Value="24,22,24,24" />
+  </Style>
+  <Style x:Key="Foot" TargetType="Border">
+    <Setter Property="DockPanel.Dock" Value="Bottom" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Padding" Value="24,14" />
+  </Style>
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="14,12" />
+    <Setter Property="Background" Value="{DynamicResource Pane}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+  </Style>
+
+  <Style TargetType="ui:SegmentLine">
+    <Setter Property="Normal" Value="{DynamicResource NormalLine}" />
+    <Setter Property="Slow" Value="{DynamicResource Slow}" />
+    <Setter Property="SlowLight" Value="{DynamicResource SlowLight}" />
+    <Setter Property="Unknown" Value="{DynamicResource Unknown}" />
+    <Setter Property="Idle" Value="{DynamicResource Line}" />
+  </Style>
+</ResourceDictionary>
