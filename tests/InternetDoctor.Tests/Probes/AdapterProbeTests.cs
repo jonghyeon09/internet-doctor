@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Net;
 using InternetDoctor.Model;
@@ -32,11 +33,16 @@ namespace InternetDoctor.Tests.Probes
 
         static Nic Team(int index, uint metric) => new Nic(index, "{team}", "Microsoft Network Adapter Multiplexor Driver", 6, false, 2_000_000_000, true, "192.0.2.1", metric);
         static Nic Ppp(string device) => new Nic(30, "{ppp}", "내 연결", 23, false, 0, true, null, 1, device);
-        static readonly Nic Wifi = new Nic(3, "{wifi}", "Intel Wi-Fi 6", 71, true, 400_000_000, true, null, 30);
 
-        static (bool Wifi, double Mbps, string? Link) Link(Nic active, params Nic[] all)
+        static readonly Guid WiredId = new Guid("00000000-0000-0000-0000-0000000000aa"), WifiId = new Guid("00000000-0000-0000-0000-0000000000bb");
+        static readonly LinkRow Wired = new LinkRow(WiredId, 6, 1_000_000_000, true, false, true);
+        static readonly LinkRow Wifi = new LinkRow(WifiId, 71, 400_000_000, true, false, true);
+        static readonly LinkRow VirtualSwitch = new LinkRow(Guid.NewGuid(), 6, 10_000_000_000, false, false, true);
+        const string WiredLink = "{00000000-0000-0000-0000-0000000000AA}", WifiLink = "{00000000-0000-0000-0000-0000000000BB}";
+
+        static (bool Wifi, double Mbps, string? Link) Link(Nic active, params LinkRow[] links)
         {
-            var c = AdapterProbe.Describe(active, all, new DnsConfig(new string[0], new string[0], false, false, false), false);
+            var c = AdapterProbe.Describe(active, links, new DnsConfig(new string[0], new string[0], false, false, false), false);
             Assert.Equal(active.Id, c.Adapter!.Id);
             Assert.Equal(active.Gateway, c.Adapter.Gateway);
             Assert.Equal(active.Index, c.Index);
@@ -46,18 +52,44 @@ namespace InternetDoctor.Tests.Probes
         [Fact]
         public void Hyper_v_switch_reports_the_only_real_link()
         {
-            Assert.Equal((false, 1000, "{eth1}"), Link(HyperV, HyperV, Ethernet(1, gateway: null), Ethernet(2, up: false)));
-            Assert.Equal((true, 400, "{wifi}"), Link(HyperV, HyperV, Wifi));
+            // 외부 스위치에 묶인 유선 어댑터는 어댑터 목록에는 없고 이 표에만 있다
+            Assert.Equal((false, 1000, WiredLink), Link(HyperV, VirtualSwitch, Wired, Wifi with { IsUp = false }));
+            Assert.Equal((true, 400, WifiLink), Link(HyperV, VirtualSwitch, Wifi));
         }
 
         [Fact]
         public void Hyper_v_switch_with_an_unclear_link_is_unknown()
         {
-            Assert.Equal((false, 0, null), Link(HyperV, HyperV, Ethernet(1), Wifi));
-            Assert.Equal((false, 0, null), Link(HyperV, HyperV));
+            Assert.Equal((false, 0, null), Link(HyperV, VirtualSwitch, Wired, Wifi));
+            Assert.Equal((false, 0, null), Link(HyperV, VirtualSwitch));
+            Assert.Equal((false, 0, null), Link(HyperV)); // 표를 읽지 못함
         }
 
-        [Fact] public void Other_adapters_report_their_own_link() => Assert.Equal((false, 1000, "{eth1}"), Link(Ethernet(1), Ethernet(1), Wifi));
+        [Fact]
+        public void Filter_and_duplicate_rows_are_not_separate_links()
+        {
+            var filter = new LinkRow(Guid.NewGuid(), 6, 1_000_000_000, true, true, true);
+            Assert.Equal(Wired, AdapterProbe.RealLink(new[] { filter, Wired, filter with { Id = WiredId }, Wired }));
+            Assert.Null(AdapterProbe.RealLink(new[] { filter }));
+        }
+
+        [Fact]
+        public void Unreadable_best_route_gives_no_adapter_but_a_missing_route_uses_the_physical_one()
+        {
+            var all = new[] { Ethernet(1) };
+            Assert.Equal(((Nic?)null, false), AdapterProbe.Choose(() => throw new InvalidOperationException(), all));
+            Assert.Equal((all[0], false), AdapterProbe.Choose(() => null, all));
+        }
+
+        [Theory]
+        [InlineData(1231, true)]  // ERROR_NETWORK_UNREACHABLE
+        [InlineData(1232, true)]  // ERROR_HOST_UNREACHABLE
+        [InlineData(1168, true)]  // ERROR_NOT_FOUND
+        [InlineData(5, false)]
+        [InlineData(1003, false)] // ERROR_CAN_NOT_COMPLETE
+        public void Only_these_errors_mean_there_is_no_route(int error, bool expected) => Assert.Equal(expected, AdapterProbe.IsNoRoute(error));
+
+        [Fact] public void Other_adapters_report_their_own_link() => Assert.Equal((false, 1000, "{eth1}"), Link(Ethernet(1), Wifi));
         [Fact] public void Vpn_is_seen_even_when_it_is_not_listed() => Assert.Equal(("{eth1}", true), Pick(Warp, Ethernet(1)));
         [Fact] public void Without_a_route_uses_the_physical_adapter_with_a_gateway() => Assert.Equal(("{eth3}", false), Pick(null, Ethernet(1, gateway: null), Ethernet(2, up: false), Warp, Ethernet(3)));
         [Fact] public void Without_a_route_or_gateway_there_is_no_adapter() => Assert.Equal(((string?)null, false), Pick(null, Ethernet(1, gateway: null), HyperV));

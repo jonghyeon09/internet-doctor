@@ -104,23 +104,25 @@ namespace InternetDoctor.Probes
         internal static double? UsageMbps(ulong before, ulong after, double seconds) =>
             after < before || seconds <= 0 ? null : (after - before) * 8.0 / 1_000_000 / seconds;
 
-        /// <summary>두 번 모두 같은 행 수로 보인 파일의 증가량만 더한다. 새로 나타났거나 행 수가 달라진 파일의 값은 예전부터 쌓인 것일 수 있다.
+        /// <summary>두 번 모두 같은 행 수로 보인 파일의 증가량만 더한다. 나타나거나 사라졌거나 행 수가 달라진 파일의 값은 예전부터 쌓인 것일 수 있다.
         /// 그런 파일에 보낸 양이 있으면, 확인된 양만으로 이미 기준을 넘지 않는 한 알 수 없다(null). 줄어든 파일이 있어도(초기화) null.</summary>
         internal static double? UploadMbps(IReadOnlyDictionary<string, PeerUpload> before, IReadOnlyDictionary<string, PeerUpload> after, double seconds)
         {
             if (seconds <= 0) return null;
             ulong sent = 0;
             bool unclear = false;
-            foreach (var f in after)
+            foreach (var id in before.Keys.Union(after.Keys))
             {
-                before.TryGetValue(f.Key, out var old); // 없던 파일이면 행 0개, 0바이트
-                if (f.Value.Rows != old.Rows)
+                // 한쪽에 없는 파일은 행 0개, 0바이트다
+                before.TryGetValue(id, out var old);
+                after.TryGetValue(id, out var now);
+                if (now.Rows != old.Rows)
                 {
-                    unclear |= f.Value.Bytes > 0 || old.Bytes > 0;
+                    unclear |= now.Bytes > 0 || old.Bytes > 0;
                     continue;
                 }
-                if (f.Value.Bytes < old.Bytes) return null;
-                sent += f.Value.Bytes - old.Bytes;
+                if (now.Bytes < old.Bytes) return null;
+                sent += now.Bytes - old.Bytes;
             }
             double mbps = sent * 8.0 / 1_000_000 / seconds;
             return unclear && mbps <= Thresholds.UploadMbps ? null : mbps;

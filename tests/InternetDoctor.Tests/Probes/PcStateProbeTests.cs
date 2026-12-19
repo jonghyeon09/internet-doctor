@@ -87,8 +87,12 @@ namespace InternetDoctor.Tests.Probes
             Assert.Equal(8, PcStateProbe.UploadMbps(Files(("a", 0), ("b", 10)), Files(("a", 2_000_000), ("b", 3_000_010)), 5)!.Value, 6);
 
         [Fact]
-        public void Upload_ignores_files_that_vanished() =>
+        public void Upload_with_a_file_that_vanished()
+        {
+            Assert.Equal(0.8, PcStateProbe.UploadMbps(Files(("gone", 0), ("a", 0)), Files(("a", 500_000)), 5)!.Value, 6);
+            Assert.Null(PcStateProbe.UploadMbps(Files(("gone", 900_000_000), ("a", 0)), Files(("a", 500_000)), 5));
             Assert.Equal(8, PcStateProbe.UploadMbps(Files(("gone", 900_000_000), ("a", 0)), Files(("a", 5_000_000)), 5)!.Value, 6);
+        }
 
         [Fact]
         public void Upload_with_a_new_file()
@@ -311,6 +315,15 @@ namespace InternetDoctor.Tests.Probes
             Assert.False(ManagedPcProbe.IfSupported(() => throw new EntryPointNotFoundException()));
             Assert.Throws<InvalidOperationException>(() => ManagedPcProbe.IfSupported(Fail<bool>));
         }
+
+        [Theory]
+        [InlineData(0x0u, true)] // 윈도우도 모른다: 먼저 물어보는 쪽으로 둔다
+        [InlineData(0x1u, false)]
+        [InlineData(0x2u, true)]
+        [InlineData(0x4u, true)]
+        [InlineData(0x40001u, false)] // 제한 없음 + 로밍 표시
+        [InlineData(0x10002u, true)]  // 정액 + 한도 초과 표시
+        public void Metered(uint cost, bool expected) => Assert.Equal(expected, NetworkCostProbe.IsMetered(cost));
 
         [Theory]
         [InlineData(0, true)]

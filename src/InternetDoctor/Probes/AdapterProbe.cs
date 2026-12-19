@@ -20,10 +20,14 @@ namespace InternetDoctor.Probes
     internal sealed record Nic(int Index, string Id, string Description, int Type, bool IsHardware, ulong ReceiveBitsPerSecond,
         bool IsUp, string? Gateway, uint Metric, string? RasDeviceType = null);
 
+    /// <summary>TCP/IP가 묶이지 않은 것까지 포함한 네트워크 인터페이스 한 줄.</summary>
+    internal sealed record LinkRow(Guid Id, int Type, ulong ReceiveBitsPerSecond, bool IsHardware, bool IsFilter, bool IsUp);
+
     /// <summary>지금 쓰는 어댑터와 그 DNS 설정을 읽는다.</summary>
     internal static class AdapterProbe
     {
         const int LoopbackType = 24, WifiType = 71, PppType = 23;
+        const int HardwareFlag = 1, FilterFlag = 2, OperStatusUp = 1;
         const uint AnchorAddress = 0x01010101; // 1.1.1.1
         const string Services = @"SYSTEM\CurrentControlSet\Services\";
 
@@ -32,32 +36,55 @@ namespace InternetDoctor.Probes
 
         public static AdapterChoice Read()
         {
-            var best = SafeRead.Value(ReadBestRoute, null);
             var systemNics = SafeRead.Value(NetworkInterface.GetAllNetworkInterfaces, new NetworkInterface[0]);
             var metrics = SafeRead.Value(DefaultRouteMetrics, new Dictionary<int, uint>());
             var found = systemNics
                 .Select(n => (System: n, Nic: SafeRead.Value<Nic?>(() => ReadNic(n, metrics), null)))
                 .Where(x => x.Nic != null).ToList();
 
-            var (nic, vpn) = Choose(best, found.Select(x => x.Nic!).ToList());
+            var (nic, vpn) = Choose(ReadBestRoute, found.Select(x => x.Nic!).ToList());
             if (nic == null) return new AdapterChoice(null, 0, vpn, null);
             var dns = ReadDns(nic.Id, found.First(x => x.Nic == nic).System);
-            return Describe(nic, found.Select(x => x.Nic!).ToList(), dns, vpn);
+            var links = IsHyperVSwitch(nic) ? SafeRead.Value(ReadLinkRows, new LinkRow[0]) : new LinkRow[0];
+            return Describe(nic, links, dns, vpn);
         }
 
-        internal static AdapterChoice Describe(Nic nic, IReadOnlyList<Nic> nics, DnsConfig dns, bool vpn)
+        internal static AdapterChoice Describe(Nic nic, IReadOnlyList<LinkRow> links, DnsConfig dns, bool vpn)
         {
-            // 가상 스위치의 속도는 실제 선의 속도가 아니다. 켜져 있는 하드웨어가 하나뿐일 때만 그것이 실제 연결이라고 본다.
-            Nic? link = nic;
+            string? linkId = nic.Id;
+            int type = nic.Type;
+            ulong bits = nic.ReceiveBitsPerSecond;
             if (IsHyperVSwitch(nic))
             {
-                var hardware = nics.Where(n => n.IsUp && n.IsHardware).ToList();
-                link = hardware.Count == 1 ? hardware[0] : null;
+                // 가상 스위치의 속도는 실제 선의 속도가 아니다
+                var real = RealLink(links);
+                linkId = real?.Id.ToString("B").ToUpperInvariant();
+                type = real?.Type ?? 0;
+                bits = real?.ReceiveBitsPerSecond ?? 0;
             }
             return new AdapterChoice(
-                new AdapterInfo(nic.Id, nic.Description, link?.Type == WifiType, link == null ? 0 : LinkMbps(link.ReceiveBitsPerSecond), false, nic.Gateway, dns),
-                nic.Index, vpn, link?.Id);
+                new AdapterInfo(nic.Id, nic.Description, type == WifiType, LinkMbps(bits), false, nic.Gateway, dns),
+                nic.Index, vpn, linkId);
         }
+
+        /// <summary>켜져 있는 하드웨어가 하나뿐일 때만 그것이 실제 연결이다. 필터 인터페이스와 겹친 줄은 세지 않는다.</summary>
+        internal static LinkRow? RealLink(IEnumerable<LinkRow> rows)
+        {
+            var hardware = rows.Where(r => r.IsUp && r.IsHardware && !r.IsFilter).GroupBy(r => r.Id).Select(g => g.First()).ToList();
+            return hardware.Count == 1 ? hardware[0] : null;
+        }
+
+        /// <summary>경로를 읽지 못했으면 VPN인지도 알 수 없으므로 어댑터를 고르지 않는다. readBest의 null은 경로가 없다는 뜻이다.</summary>
+        internal static (Nic? Adapter, bool Vpn) Choose(Func<Nic?> readBest, IReadOnlyList<Nic> nics)
+        {
+            Nic? best;
+            try { best = readBest(); }
+            catch (Exception) { return (null, false); }
+            return Choose(best, nics);
+        }
+
+        /// <summary>ERROR_NOT_FOUND, ERROR_NETWORK_UNREACHABLE, ERROR_HOST_UNREACHABLE. 다른 오류는 읽기 실패다.</summary>
+        internal static bool IsNoRoute(int error) => error == 1168 || error == 1231 || error == 1232;
 
         /// <summary>최적 경로의 어댑터를 쓴다. 경로가 없으면 게이트웨이가 있는 물리 어댑터를 쓴다. 최적 경로가 VPN이면
         /// 게이트웨이가 있는 물리 어댑터, Hyper-V 가상 스위치, VPN이 아닌 다른 어댑터 순서로 고른다.</summary>
@@ -90,9 +117,12 @@ namespace InternetDoctor.Probes
             return row.InOctets + row.OutOctets;
         }
 
+        /// <summary>경로가 없으면 null, 읽지 못했으면 예외.</summary>
         internal static Nic? ReadBestRoute()
         {
-            if (GetBestInterface(AnchorAddress, out uint index) != 0) return null;
+            int error = GetBestInterface(AnchorAddress, out uint index);
+            if (IsNoRoute(error)) return null;
+            Check(error);
             // 어댑터 목록에 없는 VPN도 알아볼 수 있게 번호로 바로 읽는다
             return ToNic(ReadRow(new IfRow { InterfaceIndex = index }), "", true, null, uint.MaxValue);
         }
@@ -111,7 +141,7 @@ namespace InternetDoctor.Probes
         }
 
         static Nic ToNic(IfRow row, string id, bool up, string? gateway, uint metric) =>
-            new Nic((int)row.InterfaceIndex, id, row.Description, (int)row.Type, (row.Flags & 1) != 0, row.ReceiveLinkSpeed, up, gateway, metric,
+            new Nic((int)row.InterfaceIndex, id, row.Description, (int)row.Type, (row.Flags & HardwareFlag) != 0, row.ReceiveLinkSpeed, up, gateway, metric,
                 row.Type == PppType ? SafeRead.Value(() => RasReader.DeviceType(row.Alias, row.Description), null) : null);
 
         static DnsConfig ReadDns(string id, NetworkInterface nic)
@@ -165,6 +195,22 @@ namespace InternetDoctor.Probes
             finally { Marshal.FreeHGlobal(buffer); }
         }
 
+        /// <summary>모든 인터페이스. 외부 Hyper-V 스위치에 묶인 물리 어댑터는 TCP/IP가 풀려 있어 NetworkInterface에는 나오지 않는다.</summary>
+        internal static LinkRow[] ReadLinkRows()
+        {
+            Check(GetIfTable2(out IntPtr table));
+            try
+            {
+                int size = Marshal.SizeOf<IfRow>();
+                return Enumerable.Range(0, Marshal.ReadInt32(table)) // MIB_IF_TABLE2: 개수, 8바이트 자리부터 항목들
+                    .Select(i => Marshal.PtrToStructure<IfRow>(table + 8 + i * size))
+                    .Select(r => new LinkRow(r.InterfaceGuid, (int)r.Type, r.ReceiveLinkSpeed,
+                        (r.Flags & HardwareFlag) != 0, (r.Flags & FilterFlag) != 0, r.OperStatus == OperStatusUp))
+                    .ToArray();
+            }
+            finally { FreeMibTable(table); }
+        }
+
         static IfRow ReadRow(IfRow key)
         {
             Check(GetIfEntry2(ref key));
@@ -179,6 +225,8 @@ namespace InternetDoctor.Probes
         internal static int RowSize => Marshal.SizeOf<IfRow>();
 
         [DllImport("iphlpapi.dll")] static extern int GetBestInterface(uint destination, out uint index);
+        [DllImport("iphlpapi.dll")] static extern int GetIfTable2(out IntPtr table);
+        [DllImport("iphlpapi.dll")] static extern void FreeMibTable(IntPtr table);
         [DllImport("iphlpapi.dll")] static extern int GetIfEntry2(ref IfRow row);
         [DllImport("iphlpapi.dll")] static extern int ConvertInterfaceGuidToLuid(ref Guid guid, out ulong luid);
         [DllImport("iphlpapi.dll")] static extern int GetIpForwardTable(IntPtr table, ref int size, bool order);
@@ -204,7 +252,7 @@ namespace InternetDoctor.Probes
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] PhysicalAddress;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] PermanentPhysicalAddress;
             public uint Mtu, Type, TunnelType, MediaType, PhysicalMediumType, AccessType, DirectionType;
-            public byte Flags; // 비트 0: HardwareInterface
+            public byte Flags; // InterfaceAndOperStatusFlags
             public uint OperStatus, AdminStatus, MediaConnectState;
             public Guid NetworkGuid;
             public uint ConnectionType;

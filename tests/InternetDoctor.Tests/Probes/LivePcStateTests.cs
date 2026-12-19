@@ -32,7 +32,7 @@ namespace InternetDoctor.Tests.Probes
             Assert.InRange(a!.LinkMbps, 1, 100_000);
             Assert.True(a.Gateway != null, "no gateway");
             Assert.InRange(a.Dns.V4.Count + a.Dns.V6.Count, 1, 20);
-            Assert.Contains(pc.AutoTuning.Level, new[] { "disabled", "highlyrestricted", "restricted", "normal" });
+            Assert.Contains(pc.AutoTuning.Level, new[] { "disabled", "highlyrestricted", "restricted", "normal", "experimental" });
             Assert.NotNull(pc.Sharing.Mode);
             Assert.NotNull(pc.Sharing.UploadMbps);
             Assert.InRange(pc.Sharing.UploadMbps!.Value, 0, 100_000);
@@ -53,6 +53,12 @@ namespace InternetDoctor.Tests.Probes
             Assert.True(metrics.ContainsKey(choice.Index), "no default route metric for the adapter");
             Assert.True(s.AdapterBytes(choice.Index) > 0);
             _out.WriteLine($"best type {best!.Type} hardware {best.IsHardware} vpn {choice.VpnActive} default routes {metrics.Count}");
+            var rows = AdapterProbe.ReadLinkRows();
+            var active = rows.Where(r => r.Id == new System.Guid(choice.Adapter!.Id) && !r.IsFilter).ToList();
+            Assert.True(active.Count == 1, "the active adapter is not in the interface table exactly once");
+            Assert.True(active[0].IsUp && active[0].IsHardware == best.IsHardware && active[0].Type == best.Type, "interface table row differs");
+            Assert.Equal(choice.Adapter!.LinkMbps, AdapterProbe.LinkMbps(active[0].ReceiveBitsPerSecond));
+            _out.WriteLine($"interface rows {rows.Length} hardware up {rows.Count(r => r.IsHardware && r.IsUp)} of them filters {rows.Count(r => r.IsHardware && r.IsUp && r.IsFilter)} single real link {AdapterProbe.RealLink(rows) != null}");
             _out.WriteLine($"gigabit {s.SupportsGigabit(choice.Adapter!.Id)} files {s.PeerUploads().Count} mode {s.SharingMode()} level {s.AutoTuning().Level}");
             _out.WriteLine($"ras connections {RasReader.Connections().Length} real link known {choice.LinkId != null}");
             _out.WriteLine($"domain {ManagedPcProbe.IsDomainJoined()} aad {ManagedPcProbe.IsDeviceJoined()} mdm {ManagedPcProbe.IsMdmRegistered()}");
