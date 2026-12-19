@@ -127,13 +127,11 @@ namespace InternetDoctor.Probes
             return ToNic(ReadRow(new IfRow { InterfaceIndex = index }), "", true, null, uint.MaxValue);
         }
 
+        internal static int InterfaceIndex(NetworkInterface n) => (int)ReadRow(n).InterfaceIndex;
+
         static Nic ReadNic(NetworkInterface n, IReadOnlyDictionary<int, uint> metrics)
         {
-            var guid = new Guid(n.Id);
-            // PPP 연결은 GUID로 찾지 못할 수 있어 그때는 번호로 읽는다
-            var row = ReadRow(ConvertInterfaceGuidToLuid(ref guid, out ulong luid) == 0
-                ? new IfRow { InterfaceLuid = luid }
-                : new IfRow { InterfaceIndex = (uint)n.GetIPProperties().GetIPv4Properties().Index });
+            var row = ReadRow(n);
             var gateway = n.GetIPProperties().GatewayAddresses.Select(g => g.Address)
                 .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any));
             uint metric = metrics.TryGetValue((int)row.InterfaceIndex, out uint m) ? m : uint.MaxValue;
@@ -149,8 +147,8 @@ namespace InternetDoctor.Probes
             var (v4, v6) = SafeRead.Value(() => SplitDns(nic.GetIPProperties().DnsAddresses), (new string[0], new string[0]));
             // 키가 없으면 false다. 읽지 못했으면 사용자가 정한 것일 수 있다고 본다.
             return new DnsConfig(v4, v6,
-                SafeRead.Value(() => HasNameServer("Tcpip", id), true),
-                SafeRead.Value(() => HasNameServer("Tcpip6", id), true),
+                SafeRead.Value(() => !string.IsNullOrWhiteSpace(NameServer("Tcpip", id)), true),
+                SafeRead.Value(() => !string.IsNullOrWhiteSpace(NameServer("Tcpip6", id)), true),
                 SafeRead.Value(() => HasEncryptedDns(id), true));
         }
 
@@ -162,14 +160,15 @@ namespace InternetDoctor.Probes
             return (Of(AddressFamily.InterNetwork), Of(AddressFamily.InterNetworkV6));
         }
 
-        static bool HasNameServer(string service, string id)
+        /// <summary>직접 정한 DNS 서버 목록 그대로. 정하지 않았으면(키나 값이 없음) 빈 글자, 모르는 형식이면 예외.</summary>
+        internal static string NameServer(string service, string id)
         {
             using (var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var key = machine.OpenSubKey(Services + service + @"\Parameters\Interfaces\" + id))
-                return !string.IsNullOrWhiteSpace(key?.GetValue("NameServer") as string);
+                return (string)(key?.GetValue("NameServer") ?? "");
         }
 
-        static bool HasEncryptedDns(string id)
+        internal static bool HasEncryptedDns(string id)
         {
             using (var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var key = machine.OpenSubKey(Services + @"Dnscache\InterfaceSpecificParameters\" + id + @"\DohInterfaceSettings"))
@@ -209,6 +208,15 @@ namespace InternetDoctor.Probes
                     .ToArray();
             }
             finally { FreeMibTable(table); }
+        }
+
+        static IfRow ReadRow(NetworkInterface n)
+        {
+            var guid = new Guid(n.Id);
+            // PPP 연결은 GUID로 찾지 못할 수 있어 그때는 번호로 읽는다
+            return ReadRow(ConvertInterfaceGuidToLuid(ref guid, out ulong luid) == 0
+                ? new IfRow { InterfaceLuid = luid }
+                : new IfRow { InterfaceIndex = (uint)n.GetIPProperties().GetIPv4Properties().Index });
         }
 
         static IfRow ReadRow(IfRow key)

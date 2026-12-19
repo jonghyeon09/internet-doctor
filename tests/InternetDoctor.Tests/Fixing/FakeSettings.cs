@@ -1,0 +1,48 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using InternetDoctor.Fixing;
+using InternetDoctor.Model;
+
+namespace InternetDoctor.Tests.Fixing
+{
+    /// <summary>메모리에만 있는 설정. 이 PC는 건드리지 않는다.</summary>
+    internal sealed class FakeSettings : ISettings
+    {
+        public const string Adapter = "{00000000-0000-0000-0000-0000000000AA}", OtherAdapter = "{00000000-0000-0000-0000-0000000000BB}";
+        public static readonly DnsConfig Automatic = new DnsConfig(new[] { "192.0.2.1" }, new string[0], false, false, false);
+
+        public readonly Dictionary<string, DnsConfig> Dns =
+            new Dictionary<string, DnsConfig>(StringComparer.OrdinalIgnoreCase) { [Adapter] = Automatic };
+        public string AutoTuning = "normal";
+        public int? SharingMode = 1;
+        public bool ProxyEnabled;
+        public bool Unreadable;
+        public readonly List<FixOp> Applied = new List<FixOp>();
+
+        T Read<T>(Func<T> value) => Unreadable ? throw new InvalidOperationException("unreadable") : value();
+
+        public bool AdapterExists(string id) => Dns.ContainsKey(id);
+        public DnsConfig ReadDns(string id) => Read(() => Dns[id]);
+        public string ReadAutoTuning() => Read(() => AutoTuning);
+        public int? ReadSharingMode() => Read(() => SharingMode);
+        public bool ReadProxyEnabled() => Read(() => ProxyEnabled);
+        public Task<bool> IsOnlineAsync() => Task.FromResult(true);
+
+        public void Apply(FixOp op)
+        {
+            Applied.Add(op);
+            switch (op)
+            {
+                case SetDnsCandidate c: Store(RestoreDns.Expected(c, Dns[c.AdapterId])); break;
+                case RestoreDns d: Store(d); break;
+                case SetAutoTuning a: AutoTuning = a.Level; break;
+                case SetUpdateSharing u: SharingMode = u.Mode; break;
+                case SetProxyEnabled p: ProxyEnabled = p.Enabled; break;
+            }
+        }
+
+        void Store(RestoreDns d) =>
+            Dns[d.AdapterId] = new DnsConfig(d.V4 ?? Automatic.V4, d.V6 ?? Automatic.V6, d.V4 != null, d.V6 != null, false);
+    }
+}

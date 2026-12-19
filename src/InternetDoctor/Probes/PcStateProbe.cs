@@ -38,6 +38,7 @@ namespace InternetDoctor.Probes
         const int ProxyLimitMs = 2000;
         const string ControlName = "www.microsoft.com";
         const string InternetSettings = @"Microsoft\Windows\CurrentVersion\Internet Settings";
+        internal const string UserInternetSettings = @"Software\" + InternetSettings;
 
         public static Task<PcState> ReadAsync(CancellationToken ct) => ReadAsync(new PcSources(), ct);
 
@@ -196,9 +197,9 @@ namespace InternetDoctor.Probes
             return host.Length == 0 ? null : (host, port);
         }
 
-        internal static (bool, string) ReadProxy()
+        internal static (bool Enabled, string Server) ReadProxy()
         {
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\" + InternetSettings))
+            using (var key = Registry.CurrentUser.OpenSubKey(UserInternetSettings))
                 return (Convert.ToInt32(key?.GetValue("ProxyEnable") ?? 0, CultureInfo.InvariantCulture) != 0, key?.GetValue("ProxyServer") as string ?? "");
         }
 

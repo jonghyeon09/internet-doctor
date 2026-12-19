@@ -19,7 +19,7 @@ namespace InternetDoctor.Probes
     internal static class CimReader
     {
         const string Net = @"\\.\root\StandardCimv2";
-        const string DeliveryOptimization = @"\\.\root\Microsoft\Windows\DeliveryOptimization";
+        internal const string DeliveryOptimization = @"\\.\root\Microsoft\Windows\DeliveryOptimization";
         static readonly TimeSpan QueryLimit = TimeSpan.FromSeconds(5);
         static readonly string[] PeerBytes =
             { "BytesToLanPeers", "BytesToInternetPeers", "BytesToGroupPeers", "BytesToLinkLocalPeers" };
