@@ -128,7 +128,7 @@ namespace InternetDoctor.Tests.Ui
                 {
                     var last = new LastReportFile(rig.Folder, ReportText.Build);
                     Assert.False(last.TrySave(Reports.Healthy()));
-                    var vm = Runs.Started(new MainViewModel(DoctorFor(rig, last), ReportText.Build, _ => { }, _ => { }));
+                    var vm = Runs.Started(new MainViewModel(DoctorFor(rig, last), (r, c) => ReportText.Build(r, c), _ => { }, _ => { }));
                     vm.Scan.Execute();
                     await vm.Running;
                     Assert.Equal((Screen.Result, null), (vm.Screen, vm.Notice));

@@ -24,7 +24,7 @@ namespace InternetDoctor.Tests.Ui
 
         MainViewModel Create()
         {
-            var vm = new MainViewModel(_doctor, r => "report of " + r.TakenAt.Year, _copy ?? _copied.Add, _open ?? _opened.Add);
+            var vm = new MainViewModel(_doctor, (r, changed) => "report of " + r.TakenAt.Year + (changed ? " changed" : ""), _copy ?? _copied.Add, _open ?? _opened.Add);
             return Runs.Started(vm);
         }
 
@@ -92,7 +92,7 @@ namespace InternetDoctor.Tests.Ui
             {
                 int caller = 0, reader = 0;
                 _doctor.Undoable = () => { reader = Thread.CurrentThread.ManagedThreadId; gate.Wait(reader == caller ? 0 : 10000); return Runs.Undo(); };
-                var vm = new MainViewModel(_doctor, r => "", _copied.Add, _opened.Add);
+                var vm = new MainViewModel(_doctor, (r, c) => "", _copied.Add, _opened.Add);
                 Assert.All(Runners(vm), c => Assert.False(c.CanExecute()));
                 caller = Thread.CurrentThread.ManagedThreadId;
                 var starting = vm.StartAsync();
@@ -333,6 +333,104 @@ namespace InternetDoctor.Tests.Ui
                 await vm.Running;
                 Assert.False(vm.IsBusy);
             }
+        }
+
+        const string Plain = "report of 2026", Changed = "report of 2026 changed";
+
+        async Task<string> CopiedFromDetails(MainViewModel vm)
+        {
+            vm.ShowDetails.Execute();
+            vm.CopyResult.Execute();
+            var text = _copied.Last();
+            vm.Back.Execute();
+            return text;
+        }
+
+        [Fact]
+        public async Task Copied_text_after_a_fix_says_the_values_are_from_before_it()
+        {
+            var vm = await Scanned();
+            Assert.Equal(Plain, await CopiedFromDetails(vm));
+            await Do(vm, vm.Fix);
+            Assert.Equal((Screen.AfterFix, true), (vm.Screen, vm.SettingsMayHaveChanged));
+            Assert.Equal(Changed, await CopiedFromDetails(vm));
+        }
+
+        [Fact]
+        public async Task A_declined_or_unsaved_fix_leaves_the_copied_text_plain()
+        {
+            _doctor.OnFix = (_, __) => Task.FromResult(new FixRun(true, false, false, new FixResult[0], new (ProblemId, UndoCheck)[0]));
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            Assert.Equal((Screen.Result, false), (vm.Screen, vm.SettingsMayHaveChanged));
+            Assert.Equal(Plain, await CopiedFromDetails(vm));
+
+            _doctor.OnFix = (_, __) => Task.FromResult(new FixRun(false, true, false, new FixResult[0], new (ProblemId, UndoCheck)[0]));
+            await Do(vm, vm.Fix);
+            Assert.Equal((Screen.Result, false), (vm.Screen, vm.SettingsMayHaveChanged));
+            Assert.Equal(Plain, await CopiedFromDetails(vm));
+        }
+
+        [Fact]
+        public async Task A_fix_that_failed_midway_is_treated_as_changed()
+        {
+            _doctor.OnFix = (_, __) => throw new InvalidOperationException("boom");
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            Assert.Equal(Screen.Result, vm.Screen);
+            Assert.Equal(Changed, await CopiedFromDetails(vm));
+        }
+
+        [Fact]
+        public async Task An_undo_that_applied_something_or_failed_midway_is_treated_as_changed()
+        {
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            var vm = await Scanned();
+            await Do(vm, vm.Undo);
+            Assert.Equal((Screen.AfterFix, true), (vm.Screen, vm.SettingsMayHaveChanged));
+
+            _doctor.OnUndo = _ => throw new InvalidOperationException("boom");
+            vm = await Scanned();
+            Assert.False(vm.SettingsMayHaveChanged);
+            await Do(vm, vm.Undo);
+            Assert.Equal(Screen.Result, vm.Screen);
+            Assert.Equal(Changed, await CopiedFromDetails(vm));
+        }
+
+        [Fact]
+        public async Task A_declined_undo_leaves_the_copied_text_plain()
+        {
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            _doctor.OnUndo = _ => Task.FromResult(new FixRun(true, false, false, new FixResult[0], new (ProblemId, UndoCheck)[0]));
+            var vm = await Scanned();
+            await Do(vm, vm.Undo);
+            Assert.Equal((Screen.Result, false), (vm.Screen, vm.SettingsMayHaveChanged));
+            Assert.Equal(Plain, await CopiedFromDetails(vm));
+        }
+
+        [Fact]
+        public async Task A_new_scan_clears_the_changed_line()
+        {
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            Assert.True(vm.SettingsMayHaveChanged);
+            await Do(vm, vm.Scan);
+            Assert.Equal((Screen.Result, false), (vm.Screen, vm.SettingsMayHaveChanged));
+            Assert.Equal(Plain, await CopiedFromDetails(vm));
+        }
+
+        [Fact]
+        public async Task A_cancelled_new_scan_keeps_the_changed_line()
+        {
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            var started = Signal<bool>();
+            _doctor.OnScan = (_, __, ct) => { started.SetResult(true); return UntilCancelled<Report>(ct); };
+            vm.Scan.Execute();
+            await started.Task;
+            vm.Cancel.Execute();
+            await vm.Running;
+            Assert.True(vm.SettingsMayHaveChanged);
         }
 
         [Fact]

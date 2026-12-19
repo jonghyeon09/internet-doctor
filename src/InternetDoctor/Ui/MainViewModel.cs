@@ -18,7 +18,7 @@ namespace InternetDoctor.Ui
         enum Work { None, Scan, Fix, Undo, FindApp }
 
         readonly IDoctor _doctor;
-        readonly Func<Report, string> _reportText;
+        readonly Func<Report, bool, string> _reportText;
         readonly Action<string> _copy, _openLink;
         readonly Command[] _commands;
 
@@ -40,7 +40,7 @@ namespace InternetDoctor.Ui
         AppFinder _app = new AppFinder();
 
         /// <summary>copy와 openLink는 실패하면 예외를 던져도 된다.</summary>
-        public MainViewModel(IDoctor doctor, Func<Report, string> reportText, Action<string> copy, Action<string> openLink)
+        public MainViewModel(IDoctor doctor, Func<Report, bool, string> reportText, Action<string> copy, Action<string> openLink)
         {
             _doctor = doctor;
             _reportText = reportText;
@@ -55,7 +55,7 @@ namespace InternetDoctor.Ui
             DeclineMetered = new Command(() => Answer(false), () => IsAskingMetered);
             ShowDetails = new Command(OpenDetails, () => IsIdle && CanShowDetails);
             Back = new Command(() => { Notice = null; Screen = _detailsFrom; }, () => Screen == Screen.Details);
-            CopyResult = new Command(() => Tell(Succeeds(() => _copy(_reportText(_report!))) ? Copy.Copied : Copy.CopyFailed), () => IsIdle && Screen == Screen.Details);
+            CopyResult = new Command(() => Tell(Succeeds(() => _copy(_reportText(_report!, SettingsMayHaveChanged))) ? Copy.Copied : Copy.CopyFailed), () => IsIdle && Screen == Screen.Details);
             OpenLocationSettings = new Command(() => Tell(Succeeds(() => _openLink(Links.LocationPrivacy)) ? null : Copy.LinkFailed), () => Screen == Screen.Details);
             _commands = new[] { Scan, Cancel, Fix, Undo, FindApp, AcceptMetered, DeclineMetered, ShowDetails, Back, CopyResult, OpenLocationSettings };
         }
@@ -95,6 +95,8 @@ namespace InternetDoctor.Ui
         public ResultModel? Result { get => _result; private set => Set(ref _result, value); }
         public AfterModel? After { get => _after; private set => Set(ref _after, value); }
         public DetailsModel? Details { get => _details; private set => Set(ref _details, value); }
+        /// <summary>검사 뒤에 설정을 바꿨거나 바꿨는지 알 수 없으면 true. 새 검사가 끝나면 지워진다.</summary>
+        public bool SettingsMayHaveChanged { get; private set; }
         public bool HasFixes => Result?.Fixes.Count > 0;
         public string FixButtonText => Copy.FixButton(Chosen().Count);
         /// <summary>되돌린 뒤에는 검사 값이 지금과 다르므로 보이지 않는다.</summary>
@@ -154,12 +156,14 @@ namespace InternetDoctor.Ui
                 try { await run(ct); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
+                    if (work == Work.Fix || work == Work.Undo) SettingsMayHaveChanged = true; // 어디까지 바뀌었는지 모른다
                     if (work == Work.FindApp) _app.End(Copy.AppsStopped);
                     else if (work == Work.Scan) Screen = Screen.Start;
                     else await ReturnAsync(from, Copy.FixStopped);
                 }
                 catch (Exception)
                 {
+                    if (work == Work.Fix || work == Work.Undo) SettingsMayHaveChanged = true;
                     if (work == Work.FindApp) _app.End(Copy.AppsNoAnswer);
                     else if (work == Work.Scan) await ReturnAsync(Screen.Start, Copy.Unexpected);
                     else await ReturnAsync(from, Copy.UnexpectedWhileChanging, Copy.UnexpectedNothingToUndo);
@@ -191,6 +195,7 @@ namespace InternetDoctor.Ui
             await ReloadUndoAsync();
             ct.ThrowIfCancellationRequested();
             _report = report;
+            SettingsMayHaveChanged = false;
             _fixRun = null;
             _app = new AppFinder();
             Result = new ResultModel(report, _app, OnSelectionChanged);
@@ -207,6 +212,7 @@ namespace InternetDoctor.Ui
                 await ReturnAsync(Screen.Result, run.Declined ? Copy.FixDeclined : Copy.FixNotSaved);
                 return;
             }
+            SettingsMayHaveChanged = true;
             await ReloadUndoAsync();
             _fixRun = run;
             ShowAfter(() => AfterModel.ForFix(run, _undo));
@@ -240,6 +246,7 @@ namespace InternetDoctor.Ui
                 await ReturnAsync(from, run.Declined ? Copy.FixDeclined : Copy.FixNotSaved);
                 return;
             }
+            SettingsMayHaveChanged = true;
             await ReloadUndoAsync();
             ShowAfter(() => AfterModel.ForUndo(run, _undo with { File = _undo.File with { Damaged = _wasDamaged } }));
         }

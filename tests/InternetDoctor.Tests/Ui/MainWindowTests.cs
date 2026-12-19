@@ -23,7 +23,7 @@ namespace InternetDoctor.Tests.Ui
     {
         static MainViewModel Model(IDoctor doctor)
         {
-            return Runs.Started(new MainViewModel(doctor, _ => "", _ => { }, _ => { }));
+            return Runs.Started(new MainViewModel(doctor, (_, __) => "", _ => { }, _ => { }));
         }
 
         static async Task Close(MainWindow window)
@@ -262,7 +262,7 @@ namespace InternetDoctor.Tests.Ui
             using (var gate = new ManualResetEventSlim())
             {
                 var doctor = new StubDoctor { Undoable = () => { gate.Wait(10000); return Runs.Undo(ProblemId.Dns); } };
-                var vm = new MainViewModel(doctor, _ => "", _ => { }, _ => { });
+                var vm = new MainViewModel(doctor, (_, __) => "", _ => { }, _ => { });
                 bool isClosed = false;
                 var window = WpfThread.Show(vm);
                 window.Closed += (_, __) => isClosed = true;

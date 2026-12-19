@@ -32,7 +32,7 @@ namespace InternetDoctor.Ui
                     var app = CreateApplication();
                     var owner = IntPtr.Zero;
                     var doctor = new Doctor(new WindowsProbes(), new WindowsSettings(), new ElevatedClient(() => owner), new UndoStore(UndoFolder), WebCheck.WorksAsync, new LastReportFile(UndoFolder, ReportText.Build));
-                    var model = new MainViewModel(doctor, ReportText.Build, CopyText, OpenLink);
+                    var model = new MainViewModel(doctor, (r, changed) => ReportText.Build(r, changed), CopyText, OpenLink);
                     // 닫기로 한 뒤에는 설정을 바꿀 수 없으므로 새로 실행해도 된다
                     var window = new MainWindow(model, instance.Dispose);
                     owner = new WindowInteropHelper(window).EnsureHandle();

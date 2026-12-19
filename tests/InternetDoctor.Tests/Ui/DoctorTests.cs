@@ -15,7 +15,7 @@ namespace InternetDoctor.Tests.Ui
     {
         static Doctor Real(FixRig rig) => new Doctor(rig.Probes, rig.Settings, rig.Elevated, rig.Store, ct => rig.Web(ct));
 
-        static MainViewModel Open(FixRig rig) => Runs.Started(new MainViewModel(Real(rig), _ => "", _ => { }, _ => { }));
+        static MainViewModel Open(FixRig rig) => Runs.Started(new MainViewModel(Real(rig), (_, __) => "", _ => { }, _ => { }));
 
         /// <summary>되돌릴 수 없는 기록은 단추를 만들지 않고, 파일에는 그대로 남는다.</summary>
         [Fact]

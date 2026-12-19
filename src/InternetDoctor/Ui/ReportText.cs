@@ -19,10 +19,14 @@ namespace InternetDoctor.Ui
         static readonly string[] Levels = { "disabled", "highlyrestricted", "restricted", "normal", "experimental" };
         static readonly string[] DnsKeys = { "cloudflare", "google", "kt" };
 
-        public static string Build(Report r)
+        public static string Build(Report r) => Build(r, false);
+
+        /// <param name="settingsChanged">검사 뒤에 설정을 바꿨을 수 있으면 true. 아래 값이 바꾸기 전의 것이라고 한 줄 알린다.</param>
+        public static string Build(Report r, bool settingsChanged)
         {
             var lines = new List<string> { Copy.Headline(r) };
             lines.AddRange(Scan(r));
+            if (settingsChanged) lines.Insert(2, Names.SettingsChanged);
             lines.AddRange(Segments(r));
             lines.AddRange(Dns(r.Data.Dns));
             lines.AddRange(Sites(r));
@@ -42,7 +46,7 @@ namespace InternetDoctor.Ui
             yield return Line(T.Link, T.Mbps(adapter?.LinkMbps > 0 ? adapter.LinkMbps : (double?)null));
             if (adapter?.IsWifi == true)
             {
-                yield return Line(T.Signal, T.Percent(pc.Wifi?.SignalPercent));
+                yield return Line(T.Signal, pc.Wifi?.AccessDenied == true ? T.Unknown + Names.NoLocation : T.Percent(pc.Wifi?.SignalPercent));
                 yield return Line(T.Band, T.Band24(pc.Wifi?.Is24GHz));
             }
             if (r.Downloads.Count > 1)
@@ -68,15 +72,18 @@ namespace InternetDoctor.Ui
             foreach (var key in DnsKeys)
             {
                 var candidate = dns.Candidates.FirstOrDefault(c => c.Key == key);
-                if (candidate != null) yield return Line(T.DnsName(key), T.Dns(candidate));
+                yield return Line(T.DnsName(key), candidate == null ? T.Unknown : T.Dns(candidate));
             }
         }
 
         static IEnumerable<string> Sites(Report r)
         {
             var sites = r.Data.Sites;
+            // 연결 시간이 없는 항목은 재 보았지만 붙지 않은 것이다. 목록이 비어 있으면 재지 못한 것이다.
             for (int i = 0; i < sites.Count; i++)
-                yield return Line($"{T.GroupSites} {SiteName(sites[i].Host, i)}", T.Ms(sites[i].ConnectMs));
+                yield return Line($"{T.GroupSites} {SiteName(sites[i].Host, i)}", sites[i].ConnectMs == null ? T.NoReply : T.Ms(sites[i].ConnectMs));
+            if (sites.Count == 0)
+                foreach (var host in SiteHosts) yield return Line($"{T.GroupSites} {host}", T.Unknown);
             if (r.SlowSite != null && SiteHosts.Contains(r.SlowSite)) yield return Line(Names.SlowSite, r.SlowSite);
         }
 
@@ -91,7 +98,7 @@ namespace InternetDoctor.Ui
 
         static IEnumerable<string> Problems(Report r)
         {
-            if (r.Problems.Count == 0) yield return Line(Names.Found, Names.None);
+            if (r.Problems.Count == 0) yield return Line(Names.Found, IsFullyChecked(r) ? Names.None : Names.NoneConfirmed);
             foreach (var p in r.Problems)
             {
                 string text = Names.Problem(p.Id);
@@ -100,6 +107,10 @@ namespace InternetDoctor.Ui
             }
         }
 
+        /// <summary>문제가 없다고 말해도 되는 것은 정상이고 모든 구간을 확인했을 때뿐이다.</summary>
+        static bool IsFullyChecked(Report r) => r.Overall == Overall.Healthy
+            && new[] { Segment.PcRouter, Segment.RouterIsp, Segment.IspSite }.All(s => r.Segments.TryGetValue(s, out var status) && status != SegmentStatus.Unknown);
+
         static IReadOnlyList<string> SiteHosts => SiteProbe.Hosts;
 
         /// <summary>목록에 있는 사이트만 이름을 적는다. 그 밖의 것은 번호만 적는다.</summary>
@@ -107,7 +118,8 @@ namespace InternetDoctor.Ui
 
         static class Names
         {
-            public const string CurrentDns = "현재 DNS", SlowSite = "느린 사이트", Found = "찾은 문제", None = "없음";
+            public const string CurrentDns = "현재 DNS", SlowSite = "느린 사이트", Found = "찾은 문제", None = "없음", NoneConfirmed = "확인된 것 없음",
+                NoLocation = "(위치 권한 꺼짐)", SettingsChanged = "이 검사 뒤에 설정을 바꿨어요. 아래 값은 바꾸기 전에 잰 값이에요.";
 
             public static string Problem(ProblemId id) => id switch
             {
