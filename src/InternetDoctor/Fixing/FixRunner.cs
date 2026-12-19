@@ -15,9 +15,10 @@ namespace InternetDoctor.Fixing
 
     /// <summary>Declined나 UndoSaveFailed면 아무것도 바꾸지 않았고 Results는 비어 있다.
     /// StillOffline이면 끝난 뒤에 인터넷이 안 된다. 원래 안 되던 PC에서는 고친 것이나 확인되지 않은 변경이 남아 있을 때만 true다(되돌릴지 물어볼 때).
-    /// WasOnline은 바꾸기 전에 인터넷이 되는 것을 확인했는지다.</summary>
+    /// WasOnline은 바꾸기 전에 인터넷이 되는 것을 확인했는지다.
+    /// MayHaveChanged는 설정이 하나라도 바뀌었거나 바뀌었는지 알 수 없을 때 true다(확실히 실패했거나 확실히 되돌린 것, 건너뛴 것, 계획이 없던 것은 아니다).</summary>
     internal sealed record FixRun(bool Declined, bool UndoSaveFailed, bool StillOffline,
-        IReadOnlyList<FixResult> Results, IReadOnlyList<(ProblemId Id, UndoCheck Check)> Skipped, bool WasOnline = true);
+        IReadOnlyList<FixResult> Results, IReadOnlyList<(ProblemId Id, UndoCheck Check)> Skipped, bool WasOnline = true, bool MayHaveChanged = false);
 
     /// <summary>고른 문제를 고치거나 고친 것을 되돌리고, 언제 멈춰도 되돌릴 수 있게 되돌리기 파일을 맞춰 둔다.
     /// 첫 변경 전에 취소되면 예외이고 파일은 그대로다. 그 뒤에 취소되면 파일까지 마무리하고 결과를 준다.</summary>
@@ -177,7 +178,8 @@ namespace InternetDoctor.Fixing
                 .Where(e => e != null).Select(e => e!).ToList());
             bool matters = wasOnline || changes.Any(c => c.Outcome == Outcome.RolledBack || c.End == End.Unsure || (isFix && c.End == End.Done));
             bool offline = matters && !await ElevatedHost.IsOnlineAsync(_settings, _wait).ConfigureAwait(false);
-            return new FixRun(false, false, offline, changes.Select(Unmeasured).ToList(), skipped, wasOnline);
+            return new FixRun(false, false, offline, changes.Select(Unmeasured).ToList(), skipped, wasOnline,
+                MayHaveChanged: changes.Any(c => c.End != End.Untouched));
         }
 
         bool TrySave(IReadOnlyList<UndoEntry> entries)

@@ -349,6 +349,7 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public async Task Copied_text_after_a_fix_says_the_values_are_from_before_it()
         {
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.Improved, "84 ms", "12 ms")));
             var vm = await Scanned();
             Assert.Equal(Plain, await CopiedFromDetails(vm));
             await Do(vm, vm.Fix);
@@ -385,6 +386,7 @@ namespace InternetDoctor.Tests.Ui
         public async Task An_undo_that_applied_something_or_failed_midway_is_treated_as_changed()
         {
             _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            _doctor.OnUndo = _ => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.ChangedUnmeasured)));
             var vm = await Scanned();
             await Do(vm, vm.Undo);
             Assert.Equal((Screen.AfterFix, true), (vm.Screen, vm.SettingsMayHaveChanged));
@@ -395,6 +397,46 @@ namespace InternetDoctor.Tests.Ui
             await Do(vm, vm.Undo);
             Assert.Equal(Screen.Result, vm.Screen);
             Assert.Equal(Changed, await CopiedFromDetails(vm));
+        }
+
+        static FixRun Failed(ProblemId id) => Runs.Of(Runs.Item(id, Outcome.Failed));
+
+        [Fact]
+        public async Task A_fix_where_everything_certainly_failed_leaves_the_copied_text_plain()
+        {
+            _doctor.OnFix = (_, __) => Task.FromResult(Failed(ProblemId.Dns));
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            Assert.Equal((Screen.AfterFix, false), (vm.Screen, vm.SettingsMayHaveChanged));
+            vm.ShowDetails.Execute();
+            vm.CopyResult.Execute();
+            Assert.Equal(Plain, _copied.Single());
+        }
+
+        [Fact]
+        public async Task An_undo_where_everything_was_skipped_changes_nothing()
+        {
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            _doctor.OnUndo = _ => Task.FromResult(Runs.Skipping(Runs.Of(), ProblemId.Dns));
+            var vm = await Scanned();
+            await Do(vm, vm.Undo);
+            Assert.Equal((Screen.AfterFix, false), (vm.Screen, vm.SettingsMayHaveChanged));
+        }
+
+        [Fact]
+        public async Task A_later_run_that_changes_nothing_does_not_clear_an_earlier_change()
+        {
+            _doctor.Undoable = () => Runs.Undo(ProblemId.Dns);
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.Improved, "84 ms", "12 ms")));
+            _doctor.OnUndo = _ => Task.FromResult(Runs.Skipping(Runs.Of(), ProblemId.Dns));
+            var vm = await Scanned();
+            await Do(vm, vm.Fix);
+            Assert.True(vm.SettingsMayHaveChanged);
+            await Do(vm, vm.Undo);
+            Assert.Equal((Screen.AfterFix, true), (vm.Screen, vm.SettingsMayHaveChanged));
+            vm.ShowDetails.Execute(); // 고친 결과가 아니므로 못 연다
+            await Do(vm, vm.Scan);
+            Assert.False(vm.SettingsMayHaveChanged);
         }
 
         [Fact]
@@ -411,6 +453,7 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public async Task A_new_scan_clears_the_changed_line()
         {
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.Improved, "84 ms", "12 ms")));
             var vm = await Scanned();
             await Do(vm, vm.Fix);
             Assert.True(vm.SettingsMayHaveChanged);
@@ -422,6 +465,7 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public async Task A_cancelled_new_scan_keeps_the_changed_line()
         {
+            _doctor.OnFix = (_, __) => Task.FromResult(Runs.Of(Runs.Item(ProblemId.Dns, Outcome.Improved, "84 ms", "12 ms")));
             var vm = await Scanned();
             await Do(vm, vm.Fix);
             var started = Signal<bool>();

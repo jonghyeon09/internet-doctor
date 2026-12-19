@@ -51,18 +51,20 @@ namespace InternetDoctor.Tests.Ui
             }
         }
 
+        /// <summary>화면 스레드(메시지를 도는 스레드)에서 부르고, 글을 쓰는 스레드가 그것이 아님을 확인한다.</summary>
         [Fact]
-        public async Task The_text_is_written_off_the_calling_thread()
+        public Task The_text_is_written_off_the_ui_thread() => WpfThread.Run(async () =>
         {
             using (var rig = new FixRig())
             {
-                int callerThread = Thread.CurrentThread.ManagedThreadId, writerThread = -1;
+                int uiThread = Thread.CurrentThread.ManagedThreadId, writerThread = -1;
                 var last = new LastReportFile(rig.Folder, r => { writerThread = Thread.CurrentThread.ManagedThreadId; return ReportText.Build(r); });
                 await Scan(DoctorFor(rig, last));
+                Assert.Equal(uiThread, Thread.CurrentThread.ManagedThreadId); // 계속 화면 스레드에서 돌고 있다
                 Assert.NotEqual(-1, writerThread);
-                Assert.NotEqual(callerThread, writerThread);
+                Assert.NotEqual(uiThread, writerThread);
             }
-        }
+        });
 
         [Fact]
         public async Task A_cancelled_scan_saves_nothing_and_keeps_the_old_file()

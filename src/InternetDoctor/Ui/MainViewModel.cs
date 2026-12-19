@@ -212,7 +212,7 @@ namespace InternetDoctor.Ui
                 await ReturnAsync(Screen.Result, run.Declined ? Copy.FixDeclined : Copy.FixNotSaved);
                 return;
             }
-            SettingsMayHaveChanged = true;
+            SettingsMayHaveChanged |= run.MayHaveChanged; // 먼저 바뀐 것은 아무것도 바꾸지 않은 일이 지우지 않는다
             await ReloadUndoAsync();
             _fixRun = run;
             ShowAfter(() => AfterModel.ForFix(run, _undo));
@@ -246,7 +246,7 @@ namespace InternetDoctor.Ui
                 await ReturnAsync(from, run.Declined ? Copy.FixDeclined : Copy.FixNotSaved);
                 return;
             }
-            SettingsMayHaveChanged = true;
+            SettingsMayHaveChanged |= run.MayHaveChanged; // 먼저 바뀐 것은 아무것도 바꾸지 않은 일이 지우지 않는다
             await ReloadUndoAsync();
             ShowAfter(() => AfterModel.ForUndo(run, _undo with { File = _undo.File with { Damaged = _wasDamaged } }));
         }

@@ -46,7 +46,9 @@ namespace InternetDoctor.Tests.Ui
             Assert.True(Task.Run(() => model.StartAsync()).Wait(10000));
             return model;
         }
-        public static FixRun Of(params FixResult[] results) => new FixRun(false, false, false, results, new (ProblemId, UndoCheck)[0]);
+        /// <summary>고쳐졌거나 확실히 되돌려진 것이 아닌 결과가 하나라도 있으면 설정이 바뀐 것으로 본다.</summary>
+        public static FixRun Of(params FixResult[] results) => new FixRun(false, false, false, results, new (ProblemId, UndoCheck)[0],
+            MayHaveChanged: results.Any(r => r.Outcome != Outcome.Failed && r.Outcome != Outcome.RolledBack));
         public static FixResult Item(ProblemId id, Outcome outcome, string? before = null, string? after = null, bool isDead = false) => new FixResult(id, outcome, before, after, isDead);
         public static UndoLoad Undo(params ProblemId[] ids) => new UndoLoad(ids.Select(id => Entry(id, true)).ToList(), false);
         public static UndoLoad Unconfirmed(params ProblemId[] ids) => new UndoLoad(ids.Select(id => Entry(id, false)).ToList(), false);
