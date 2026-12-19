@@ -38,8 +38,9 @@ namespace InternetDoctor.Probes
             MeasureAsync(gateway, IPAddress.Parse(Anchor),
                 new[] { IPAddress.Parse("1.1.1.1"), IPAddress.Parse("8.8.8.8") }, ct);
 
-        /// <summary>시험용: 앵커와 온라인 확인 대상을 바꿀 수 있다.</summary>
-        internal static async Task<PathMeasure> MeasureAsync(string? gateway, IPAddress anchor, IReadOnlyList<IPAddress> onlineTargets, CancellationToken ct)
+        /// <summary>시험용: 앵커, 온라인 확인 대상, 경로 추적 결과를 바꾸고 통신사 장비 시리즈 시작을 알아볼 수 있다.</summary>
+        internal static async Task<PathMeasure> MeasureAsync(string? gateway, IPAddress anchor, IReadOnlyList<IPAddress> onlineTargets, CancellationToken ct,
+            Func<CancellationToken, Task<IReadOnlyList<string?>>>? trace = null, Action<string>? ispSeriesStarted = null)
         {
             ct.ThrowIfCancellationRequested();
             using (var online = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -47,12 +48,13 @@ namespace InternetDoctor.Probes
                 var onlineTask = CheckOnlineAsync(onlineTargets, online.Token);
                 try
                 {
-                    var hops = await TraceAsync(anchor, ct).ConfigureAwait(false);
+                    var hops = await (trace != null ? trace(ct) : TraceAsync(anchor, ct)).ConfigureAwait(false);
                     IPAddress? gw = null;
                     if (gateway != null && IPAddress.TryParse(gateway, out var g)) gw = g;
                     var (isp, ambiguous) = PickIspHop(gw == null ? "" : gateway!, hops);
 
                     var gwTask = gw == null ? Task.FromResult(new PingStats(0, 0, null)) : SeriesAsync(gw, ct);
+                    if (isp != null) ispSeriesStarted?.Invoke(isp);
                     var ispTask = isp == null ? Task.FromResult<PingStats?>(null) : OrNullAsync(SeriesAsync(IPAddress.Parse(isp), ct));
                     var anchorTask = SeriesAsync(anchor, ct);
                     await Task.WhenAll(new Task[] { gwTask, ispTask, anchorTask }).ConfigureAwait(false);

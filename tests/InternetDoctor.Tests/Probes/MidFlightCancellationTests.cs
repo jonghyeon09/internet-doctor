@@ -39,13 +39,20 @@ namespace InternetDoctor.Tests.Probes
         [Fact]
         public async Task Route_cancelled_during_isp_series_is_not_aggregate()
         {
-            // 앵커를 로컬로 두면 추적에서 응답이 와서 시리즈가 돌고 있는 동안 취소된다
+            // 추적 결과를 주입해 통신사 장비(응답 없는 192.0.2.1)의 시리즈가 실제로 돌게 한다
+            string? started = null;
             var cts = new CancellationTokenSource();
-            var run = RouteProbe.MeasureAsync("127.0.0.1", IPAddress.Loopback, new[] { IPAddress.Loopback }, cts.Token);
-            var cancel = CancelAfterAsync(cts, 1500);
+            Task<IReadOnlyList<string?>> Trace(CancellationToken _) =>
+                Task.FromResult<IReadOnlyList<string?>>(new string?[] { null, "192.0.2.1", null });
+            var run = RouteProbe.MeasureAsync("127.0.0.1", Silent, new[] { Silent }, cts.Token, Trace, h => started = h);
+            var cancel = CancelAfterAsync(cts, 500);
             var ex = await Record.ExceptionAsync(() => run);
             await cancel;
+            // 취소로 버려진 핑이 끝날 때까지 기다린다(1초 시간 제한). 핑이 진행 중일 때 시험 호스트가 끝나면 네이티브 콜백 때문에 프로세스가 죽는다.
+            await Task.Delay(1500);
+            Assert.Equal("192.0.2.1", started);
             Assert.IsAssignableFrom<OperationCanceledException>(ex);
+            Assert.IsNotType<AggregateException>(ex);
         }
 
         [Fact]
