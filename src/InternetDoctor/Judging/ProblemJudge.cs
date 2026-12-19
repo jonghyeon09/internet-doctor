@@ -56,7 +56,7 @@ namespace InternetDoctor.Judging
             var pc = m.Pc;
             var dns = pc.Adapter?.Dns;
             bool manual = dns != null && (dns.V4Manual || dns.V6Manual);
-            bool guideOnly = pc.Adapter == null || pc.IsManaged || pc.VpnActive || dns!.Encrypted || (manual && !dead);
+            bool guideOnly = pc.Adapter == null || pc.IsManaged || pc.VpnActive || dns!.Encrypted || dns.PerProfile || (manual && !dead);
             if (guideOnly) return new Problem(ProblemId.Dns, false, false, best.Key);
             bool unchecked_ = pc.IsLaptop || manual;
             return new Problem(ProblemId.Dns, true, !unchecked_, best.Key);

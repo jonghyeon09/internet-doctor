@@ -31,7 +31,7 @@ namespace InternetDoctor.Fixing
                 case ProblemId.Dns:
                     var adapter = scanned.Adapter ?? throw new InvalidOperationException("no adapter");
                     var now = s.ReadDns(adapter.Id);
-                    Require(IsSame(adapter.Dns, now));
+                    Require(IsSame(adapter.Dns, now) && !now.PerProfile); // 프로필마다 정한 것은 되돌려 줄 수 없다
                     var candidate = new SetDnsCandidate(adapter.Id, p.Detail ?? "");
                     return (RestoreDns.Capture(adapter.Id, now), RestoreDns.Expected(candidate, now, s.IsIpv6Enabled(adapter.Id)));
                 case ProblemId.Proxy:

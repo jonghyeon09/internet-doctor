@@ -136,6 +136,11 @@ namespace InternetDoctor.Tests.Ui
             var r = Fixable();
             return Of(r.Data with { Pc = r.Data.Pc with { IsManaged = true, Proxy = new ProxyInfo(true, "203.0.113.77:8080", false, false) } });
         }
+        public static Report ProfileDns(bool dead)
+        {
+            var r = ManualDns(dead);
+            return Of(r.Data with { Pc = r.Data.Pc with { Adapter = r.Data.Pc.Adapter! with { Dns = r.Data.Pc.Adapter.Dns with { PerProfile = true } } } });
+        }
         public static Report ManualDns(bool dead)
         {
             var r = dead ? DeadDns() : Fixable();
@@ -148,7 +153,7 @@ namespace InternetDoctor.Tests.Ui
             Healthy(), Fixable(), Laptop(), DeadDns(), DeadProxy(), WeakWifi(), SlowWifi24(), SlowRouter(true), SlowRouter(false), SlowIsp(), SlowSites(),
             OneSlowSite(), Unknown(), Offline(true), Offline(false), Offline(false, true), Offline(false, null), Vpn(), AppUsage(), Cable(), WifiDenied(),
             DeadDns(true), DeadDns(null), DeadProxy(true), DeadProxy(null), Of(DeadDns(true).Data with { Pc = DeadDns().Data.Pc with { IsManaged = true } }),
-            Managed(), ManualDns(true), ManualDns(false), SharingMode(99), SharingMode(null),
+            Managed(), ManualDns(true), ManualDns(false), ProfileDns(true), ProfileDns(false), SharingMode(99), SharingMode(null),
             Of(Vpn().Data with { Dns = Fixable().Data.Dns }), Of(Fixable().Data with { Pc = Fixable().Data.Pc with { Adapter = null } }),
             Of(Healthy().Data with { DownloadMbps = null }),
         };

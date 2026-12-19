@@ -80,6 +80,8 @@ namespace InternetDoctor.Tests.Ui
         [Fact]
         public void A_hand_set_address_server_that_is_dead_explains_why_it_is_unchecked()
         {
+            Assert.Empty(Model(Reports.ProfileDns(true)).Fixes);
+            Assert.Contains(Model(Reports.ProfileDns(true)).Advice, a => a.Body.Contains("윈도우 설정") && a.Body.Contains("직접 정해 둔"));
             var fix = Model(Reports.ManualDns(true)).Fixes.Single();
             Assert.False(fix.IsChecked);
             Assert.Contains("직접 정해 둔", Assert.Single(fix.Cautions));

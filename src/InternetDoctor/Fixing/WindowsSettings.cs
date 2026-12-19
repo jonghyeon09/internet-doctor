@@ -24,15 +24,27 @@ namespace InternetDoctor.Fixing
         public DnsConfig ReadDns(string id)
         {
             var nic = Find(id) ?? throw new InvalidOperationException("adapter not found");
-            var v4 = ParseNameServers(AdapterProbe.NameServer("Tcpip", nic.Id), AddressFamily.InterNetwork);
-            var v6 = ParseNameServers(AdapterProbe.NameServer("Tcpip6", nic.Id), AddressFamily.InterNetworkV6);
+            var (v4, v4Profile) = Configured("Tcpip", AddressFamily.InterNetwork);
+            var (v6, v6Profile) = Configured("Tcpip6", AddressFamily.InterNetworkV6);
+            (string[], bool) Configured(string service, AddressFamily family) => WindowsSettings.Configured(
+                AdapterProbe.NameServer(service, nic.Id, AdapterProbe.ForAdapter), AdapterProbe.NameServer(service, nic.Id, AdapterProbe.ForProfile), family);
             var inUse = AdapterProbe.SplitDns(nic.GetIPProperties().DnsAddresses);
             return new DnsConfig(v4.Length > 0 ? v4 : inUse.V4, v6.Length > 0 ? v6 : inUse.V6, v4.Length > 0, v6.Length > 0,
-                AdapterProbe.HasEncryptedDns(nic.Id));
+                AdapterProbe.HasEncryptedDns(nic.Id), v4Profile || v6Profile);
         }
 
         public bool IsIpv6Enabled(string id) =>
             (Find(id) ?? throw new InvalidOperationException("adapter not found")).Supports(NetworkInterfaceComponent.IPv6);
+
+        /// <summary>직접 정한 주소. 네트워크 프로필에 정한 것은 우리가 다시 써 줄 수 없으므로 예외다. 다만 어댑터에 정한 것과 똑같으면 읽고 PerProfile로 알린다.
+        /// 어떤 PC는 어댑터에 쓴 값을 프로필에도 옮겨 적는다고 하므로, 우리가 바꾼 것을 확인하고 되돌릴 수 있어야 한다.</summary>
+        internal static (string[] Servers, bool PerProfile) Configured(string adapter, string profile, AddressFamily family)
+        {
+            var servers = ParseNameServers(adapter, family);
+            var ofProfile = ParseNameServers(profile, family);
+            if (ofProfile.Length > 0 && !ofProfile.SequenceEqual(servers)) throw new InvalidOperationException("dns set per network profile cannot be restored");
+            return (servers, ofProfile.Length > 0);
+        }
 
         /// <summary>직접 정한 주소 목록(쉼표나 빈칸으로 나뉜다). 없으면 빈 배열, 읽을 수 없는 주소가 있으면 예외.</summary>
         internal static string[] ParseNameServers(string text, AddressFamily family) =>

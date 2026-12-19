@@ -20,7 +20,8 @@ namespace InternetDoctor.Model
         }
     }
 
-    internal sealed record DnsConfig(IReadOnlyList<string> V4, IReadOnlyList<string> V6, bool V4Manual, bool V6Manual, bool Encrypted);
+    /// <summary>PerProfile은 네트워크 프로필마다 따로 정한 DNS가 있는지다(읽지 못하면 있다고 본다). 사용자가 정한 것이고 우리가 되돌려 줄 수 없으므로 바꾸지 않는다.</summary>
+    internal sealed record DnsConfig(IReadOnlyList<string> V4, IReadOnlyList<string> V6, bool V4Manual, bool V6Manual, bool Encrypted, bool PerProfile = false);
     internal sealed record AdapterInfo(string Id, string Description, bool IsWifi, double LinkMbps, bool SupportsGigabit, string? Gateway, DnsConfig Dns);
     internal sealed record ProxyInfo(bool Enabled, string Server, bool? Reachable, bool ByPolicy);
     /// <summary>Level: "disabled" "highlyrestricted" "restricted" "normal" "experimental" "unknown"</summary>

@@ -29,6 +29,9 @@ namespace InternetDoctor.Probes
         const int LoopbackType = 24, WifiType = 71, PppType = 23;
         const int HardwareFlag = 1, FilterFlag = 2, OperStatusUp = 1;
         const uint AnchorAddress = 0x01010101; // 1.1.1.1
+        /// <summary>DNS 서버를 적어 두는 값. 어댑터의 것과, 윈도우 11 설정 앱이 네트워크 프로필마다 정하는 것이다.
+        /// ProfileNameServer라는 이름은 DNS_INTERFACE_SETTINGS 문서에 있지만, 레지스트리의 자리는 문서로 확인하지 못했다.</summary>
+        internal const string ForAdapter = "NameServer", ForProfile = "ProfileNameServer";
         const string Services = @"SYSTEM\CurrentControlSet\Services\";
 
         static readonly HashSet<IPAddress> WindowsDefaultV6Dns = new HashSet<IPAddress>(
@@ -145,11 +148,8 @@ namespace InternetDoctor.Probes
         static DnsConfig ReadDns(string id, NetworkInterface nic)
         {
             var (v4, v6) = SafeRead.Value(() => SplitDns(nic.GetIPProperties().DnsAddresses), (new string[0], new string[0]));
-            // 키가 없으면 false다. 읽지 못했으면 사용자가 정한 것일 수 있다고 본다.
-            return new DnsConfig(v4, v6,
-                SafeRead.Value(() => !string.IsNullOrWhiteSpace(NameServer("Tcpip", id)), true),
-                SafeRead.Value(() => !string.IsNullOrWhiteSpace(NameServer("Tcpip6", id)), true),
-                SafeRead.Value(() => HasEncryptedDns(id), true));
+            var (v4Manual, v6Manual, perProfile) = Manual((service, name) => NameServer(service, id, name));
+            return new DnsConfig(v4, v6, v4Manual, v6Manual, SafeRead.Value(() => HasEncryptedDns(id), true), perProfile);
         }
 
         /// <summary>윈도우 기본 IPv6 DNS(fec0…)는 뺀다. 링크 로컬 주소(fe80::1%12)는 영역 번호가 있어야 물어볼 수 있으므로 그대로 둔다.</summary>
@@ -160,12 +160,21 @@ namespace InternetDoctor.Probes
             return (Of(AddressFamily.InterNetwork), Of(AddressFamily.InterNetworkV6));
         }
 
-        /// <summary>직접 정한 DNS 서버 목록 그대로. 정하지 않았으면(키나 값이 없음) 빈 글자, 모르는 형식이면 예외.</summary>
-        internal static string NameServer(string service, string id)
+        /// <summary>사용자가 정한 것인지를 값의 글자로 정한다. read는 서비스(Tcpip·Tcpip6)와 값 이름으로 읽는다.
+        /// 키나 값이 없으면 아니다. 읽지 못했으면 사용자가 정한 것일 수 있다고 본다.</summary>
+        internal static (bool V4, bool V6, bool PerProfile) Manual(Func<string, string, string> read)
+        {
+            bool IsSet(string service, string name) => SafeRead.Value(() => !string.IsNullOrWhiteSpace(read(service, name)), true);
+            bool v4 = IsSet("Tcpip", ForProfile), v6 = IsSet("Tcpip6", ForProfile);
+            return (v4 || IsSet("Tcpip", ForAdapter), v6 || IsSet("Tcpip6", ForAdapter), v4 || v6);
+        }
+
+        /// <summary>직접 정한 DNS 서버 목록 그대로. name은 ForAdapter나 ForProfile. 정하지 않았으면(키나 값이 없음) 빈 글자, 모르는 형식이면 예외.</summary>
+        internal static string NameServer(string service, string id, string name)
         {
             using (var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var key = machine.OpenSubKey(Services + service + @"\Parameters\Interfaces\" + id))
-                return (string)(key?.GetValue("NameServer") ?? "");
+                return (string)(key?.GetValue(name) ?? "");
         }
 
         internal static bool HasEncryptedDns(string id)

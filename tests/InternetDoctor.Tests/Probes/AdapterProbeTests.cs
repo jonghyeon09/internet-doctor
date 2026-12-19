@@ -109,6 +109,30 @@ namespace InternetDoctor.Tests.Probes
             Assert.Equal(new[] { "fe80::1%12", "2001:db8::53" }, v6);
         }
 
+        /// <summary>윈도우 11 설정 앱에서 와이파이마다 정한 DNS는 어댑터의 값이 아니라 그 옆의 ProfileNameServer에 있다.</summary>
+        [Theory]
+        [InlineData("", "", "", "", false, false, false)]
+        [InlineData("192.0.2.1", "", "", "2001:db8::1", true, true, false)]
+        [InlineData("", "192.0.2.1", "", "", true, false, true)]
+        [InlineData("", "", "2001:db8::1", "", false, true, true)]
+        [InlineData("192.0.2.1", "192.0.2.1", " ", "", true, false, true)]
+        [InlineData("?", "", "", "", true, false, false)]
+        [InlineData("", "?", "", "", true, false, true)]
+        [InlineData("", "", "?", "", false, true, true)]
+        public void Dns_set_for_the_adapter_or_its_network_profile_is_manual(string v4, string v4Profile, string v6Profile, string v6, bool isV4, bool isV6, bool perProfile)
+        {
+            string Read(string service, string name)
+            {
+                string text = (service, name) switch
+                {
+                    ("Tcpip", "NameServer") => v4, ("Tcpip", "ProfileNameServer") => v4Profile,
+                    ("Tcpip6", "NameServer") => v6, ("Tcpip6", "ProfileNameServer") => v6Profile, _ => throw new ArgumentException(name),
+                };
+                return text == "?" ? throw new UnauthorizedAccessException() : text;
+            }
+            Assert.Equal((isV4, isV6, perProfile), AdapterProbe.Manual(Read));
+        }
+
         [Theory]
         [InlineData(1_000_000_000UL, 1000)]
         [InlineData(2_500_000_000UL, 2500)]

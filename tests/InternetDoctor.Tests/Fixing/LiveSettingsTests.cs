@@ -28,7 +28,7 @@ namespace InternetDoctor.Tests.Fixing
 
             var dns = s.ReadDns(id);
             var probe = choice.Adapter.Dns;
-            Assert.Equal((probe.V4Manual, probe.V6Manual, probe.Encrypted), (dns.V4Manual, dns.V6Manual, dns.Encrypted));
+            Assert.Equal((probe.V4Manual, probe.V6Manual, probe.Encrypted, probe.PerProfile), (dns.V4Manual, dns.V6Manual, dns.Encrypted, dns.PerProfile));
             Assert.True(dns.V4.SequenceEqual(probe.V4) && dns.V6.SequenceEqual(probe.V6), "dns servers differ from the probe");
 
             var nic = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().First(n => n.Id == id);

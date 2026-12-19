@@ -122,7 +122,7 @@ namespace InternetDoctor.Ui
             var pc = r.Data.Pc;
             switch (p.Id)
             {
-                case ProblemId.Dns: return new Note(AddressTitle(r.Data), WhyNotAddress(pc));
+                case ProblemId.Dns: return new Note(AddressTitle(r.Data), WhyNotAddress(r.Data));
                 case ProblemId.Proxy: return new Note(MiddleTitle(r.Data), Managed);
                 case ProblemId.AutoTuning: return new Note(LimitedTitle, Managed);
                 case ProblemId.UpdateSharing:
@@ -144,11 +144,15 @@ namespace InternetDoctor.Ui
 
         const string Managed = "회사나 학교에서 관리하는 PC일 수 있어서 여기서는 바꾸지 않아요. PC를 관리하는 사람에게 물어보세요.";
 
-        static string WhyNotAddress(PcState pc) =>
-            pc.VpnActive ? "VPN을 쓰는 중이라 바꾸지 않아요. VPN을 끄고 다시 검사해 보세요."
+        static string WhyNotAddress(Measurements m)
+        {
+            var pc = m.Pc;
+            return pc.VpnActive ? "VPN을 쓰는 중이라 바꾸지 않아요. VPN을 끄고 다시 검사해 보세요."
             : pc.IsManaged ? Managed
             : pc.Adapter == null ? "지금 쓰는 연결을 확인하지 못해서 바꾸지 않아요. 잠시 뒤 다시 검사해 보세요."
+            : pc.Adapter.Dns.PerProfile && ProblemJudge.DnsDead(m) ? "윈도우 설정에서 이 네트워크에 직접 정해 둔 서버라 여기서는 바꾸지 않아요. 윈도우 설정의 '네트워크 및 인터넷'에서 자동으로 바꿔 보세요."
             : "직접 정해 둔 주소 서버가 있어서 바꾸지 않아요. 차단이나 보안을 위해 정한 것일 수 있어요.";
+        }
 
         public static Note Slow(Segment segment, Report r) => segment switch
         {

@@ -56,5 +56,23 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Throws<InvalidOperationException>(() => V4("192.0.2.1,x"));
             Assert.Throws<InvalidOperationException>(() => V4("2001:db8::1"));
         }
+
+        /// <summary>프로필의 값은 우리가 다시 써 줄 수 없다. 어댑터의 값과 똑같을 때(어떤 PC는 우리가 바꾼 값도 옮겨 적는다)만 읽고, 그때도 따로 알린다.</summary>
+        [Fact]
+        public void Dns_set_for_a_network_profile_cannot_be_restored()
+        {
+            (string, bool) V4(string adapter, string profile)
+            {
+                var (servers, perProfile) = WindowsSettings.Configured(adapter, profile, AddressFamily.InterNetwork);
+                return (string.Join(",", servers), perProfile);
+            }
+            Assert.Equal(("", false), V4("", " "));
+            Assert.Equal(("192.0.2.1", false), V4("192.0.2.1", ""));
+            Assert.Equal(("192.0.2.1,192.0.2.2", true), V4("192.0.2.1,192.0.2.2", "192.0.2.1 192.0.2.2"));
+            Assert.Throws<InvalidOperationException>(() => V4("", "192.0.2.1"));
+            Assert.Throws<InvalidOperationException>(() => V4("192.0.2.1", "192.0.2.2"));
+            Assert.Throws<InvalidOperationException>(() => V4("", "x"));
+            Assert.Throws<InvalidOperationException>(() => WindowsSettings.Configured("", "2001:db8::1", AddressFamily.InterNetworkV6));
+        }
     }
 }

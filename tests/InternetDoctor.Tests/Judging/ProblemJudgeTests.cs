@@ -86,6 +86,16 @@ namespace InternetDoctor.Tests.Judging
             Assert.False(p2.CheckedByDefault);
         }
 
+        /// <summary>되돌려 줄 수 없으므로 죽었어도 안내만 한다.</summary>
+        [Fact] public void Dns_set_per_network_profile_is_guide_only_even_when_dead()
+        {
+            foreach (var m in new[] { SlowDnsM(Fakes.HealthyWired()), DeadDnsM(Fakes.HealthyWired()) })
+            {
+                var p = Find(SetDnsCfg(m, d => d with { V4Manual = true, PerProfile = true }), ProblemId.Dns)!;
+                Assert.Equal((false, false), (p.CanFix, p.CheckedByDefault));
+            }
+        }
+
         [Fact] public void Dns_with_vpn_or_encrypted_is_guide_only()
         {
             var slow = Dns(Fakes.HealthyWired(), R("current", 10, 10, 90), R("cloudflare", 10, 10, 12));

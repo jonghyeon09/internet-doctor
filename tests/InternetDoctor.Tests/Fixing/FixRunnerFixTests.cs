@@ -120,6 +120,7 @@ namespace InternetDoctor.Tests.Fixing
         [InlineData("dns from another network")]
         [InlineData("same dns made manual")]
         [InlineData("dns encrypted")]
+        [InlineData("dns per profile")]
         [InlineData("adapter gone")]
         [InlineData("proxy off")]
         [InlineData("proxy address")]
@@ -138,6 +139,10 @@ namespace InternetDoctor.Tests.Fixing
                 case "dns from another network": s.Dns[Id] = new DnsConfig(new[] { "192.0.2.9" }, new string[0], false, false, false); break;
                 case "same dns made manual": s.Dns[Id] = FakeSettings.Automatic with { V4Manual = true }; break;
                 case "dns encrypted": s.Dns[Id] = FakeSettings.Automatic with { Encrypted = true }; break;
+                case "dns per profile":
+                    s.Dns[Id] = FakeSettings.Automatic with { V4Manual = true, PerProfile = true };
+                    _rig.Report = WithDns(s.Dns[Id]); // 검사 때도 같았다
+                    break;
                 case "adapter gone": s.Dns.Clear(); break;
                 case "proxy off": s.ProxyEnabled = false; break;
                 case "proxy address": s.ProxyServer = "127.0.0.1:8080"; break;
