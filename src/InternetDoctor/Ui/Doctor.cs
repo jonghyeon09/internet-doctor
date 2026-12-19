@@ -20,14 +20,16 @@ namespace InternetDoctor.Ui
         readonly ISettings _settings;
         readonly IElevated _elevated;
         readonly UndoStore _store;
+        readonly LastReportFile? _last;
 
-        public Doctor(IProbes probes, ISettings settings, IElevated elevated, UndoStore store, Func<CancellationToken, Task<bool>> webWorks)
+        public Doctor(IProbes probes, ISettings settings, IElevated elevated, UndoStore store, Func<CancellationToken, Task<bool>> webWorks, LastReportFile? last = null)
         {
             _scan = new ScanRunner(probes, () => DateTime.Now);
             _fix = new FixRunner(probes, settings, elevated, store, webWorks, () => DateTime.Now);
             _settings = settings;
             _elevated = elevated;
             _store = store;
+            _last = last;
         }
 
         public UndoState LoadUndo()
@@ -36,8 +38,14 @@ namespace InternetDoctor.Ui
             return new UndoState(file, file.Entries.Where(e => UndoStore.Check(e, _settings) == UndoCheck.Ready).ToList());
         }
 
-        public Task<Report> ScanAsync(Func<Task<bool>> confirmMeteredDownload, IProgress<ScanStage> progress, CancellationToken ct) =>
-            _scan.RunAsync(confirmMeteredDownload, progress, ct);
+        /// <summary>끝난 검사의 결과는 마지막 결과 파일에도 둔다. 취소된 검사는 저장하지 않고, 저장이 실패해도 결과는 그대로 돌려준다.</summary>
+        public async Task<Report> ScanAsync(Func<Task<bool>> confirmMeteredDownload, IProgress<ScanStage> progress, CancellationToken ct)
+        {
+            var report = await _scan.RunAsync(confirmMeteredDownload, progress, ct);
+            ct.ThrowIfCancellationRequested();
+            if (_last != null) await Task.Run(() => _last.TrySave(report));
+            return report;
+        }
 
         public Task<FixRun> FixAsync(Report report, IReadOnlyList<ProblemId> chosen, IProgress<ProblemId> remeasuring, CancellationToken ct) =>
             _fix.FixAsync(report, chosen, ct, remeasuring);

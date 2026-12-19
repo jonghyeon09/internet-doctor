@@ -31,8 +31,8 @@ namespace InternetDoctor.Ui
                 {
                     var app = CreateApplication();
                     var owner = IntPtr.Zero;
-                    var doctor = new Doctor(new WindowsProbes(), new WindowsSettings(), new ElevatedClient(() => owner), new UndoStore(UndoFolder), WebCheck.WorksAsync);
-                    var model = new MainViewModel(doctor, PlainReport, CopyText, OpenLink);
+                    var doctor = new Doctor(new WindowsProbes(), new WindowsSettings(), new ElevatedClient(() => owner), new UndoStore(UndoFolder), WebCheck.WorksAsync, new LastReportFile(UndoFolder, ReportText.Build));
+                    var model = new MainViewModel(doctor, ReportText.Build, CopyText, OpenLink);
                     // 닫기로 한 뒤에는 설정을 바꿀 수 없으므로 새로 실행해도 된다
                     var window = new MainWindow(model, instance.Dispose);
                     owner = new WindowInteropHelper(window).EnsureHandle();
@@ -76,9 +76,6 @@ namespace InternetDoctor.Ui
             e.Handled = true;
             model.ShowUnexpected();
         };
-
-        /// <summary>복사할 글의 자리만 잡아 둔 것.</summary>
-        internal static string PlainReport(Report r) => $"{Copy.AppTitle} {r.TakenAt:yyyy-MM-dd HH:mm}\r\n{Copy.Headline(r)}";
 
         static void CopyText(string text) => Clipboard.SetDataObject(text, true);
 

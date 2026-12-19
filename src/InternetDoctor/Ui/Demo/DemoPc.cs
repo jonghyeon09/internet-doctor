@@ -114,8 +114,8 @@ namespace InternetDoctor.Ui.Demo
 
         UndoStore Store => new UndoStore(_folder);
 
-        public Doctor CreateDoctor() => new Doctor(this, this, this, Store, _ => Task.FromResult(!_proxy));
-        public static MainViewModel CreateModel(IDoctor doctor) => new MainViewModel(doctor, Desktop.PlainReport, _ => { }, _ => { });
+        public Doctor CreateDoctor() => new Doctor(this, this, this, Store, _ => Task.FromResult(!_proxy), new LastReportFile(_folder, ReportText.Build));
+        public static MainViewModel CreateModel(IDoctor doctor) => new MainViewModel(doctor, ReportText.Build, _ => { }, _ => { });
 
         public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); }
 
