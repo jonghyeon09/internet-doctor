@@ -40,6 +40,7 @@ namespace InternetDoctor.Tests
             Assert.Contains("아직 시험 중이에요", Page);
             Assert.Contains("실행하지 않아도 괜찮아요", Page);
             Assert.Contains("PC를 지켜 주는 기능이니 끄지 마세요", Page);
+            Assert.Contains("위험한 파일이라고 나오면 받지 말고", Page);
         }
     }
 }
