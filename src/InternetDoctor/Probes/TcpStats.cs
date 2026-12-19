@@ -47,7 +47,11 @@ namespace InternetDoctor.Probes
     }
 
     /// <summary>열려 있는 TCP 연결 하나. V4와 V6 중 하나만 있다.</summary>
-    internal sealed record TcpConnection(int Pid, Tcp4Row? V4, Tcp6Row? V6);
+    internal sealed record TcpConnection(int Pid, Tcp4Row? V4, Tcp6Row? V6)
+    {
+        public IPAddress Local => V4 is Tcp4Row v4 ? new IPAddress(v4.LocalAddress) : new IPAddress(V6!.Value.LocalAddress);
+        public IPAddress Remote => V4 is Tcp4Row v4 ? new IPAddress(v4.RemoteAddress) : new IPAddress(V6!.Value.RemoteAddress);
+    }
 
     /// <summary>Bytes는 주고받은 바이트의 합이고, 수집이 꺼져 있으면 뜻이 없다.</summary>
     internal sealed record TcpReading(bool Collecting, ulong Bytes);
@@ -68,7 +72,7 @@ namespace InternetDoctor.Probes
         const int Ipv4 = 2, Ipv6 = 23;
 
         public IReadOnlyList<TcpConnection> Connections() =>
-            SafeRead.Value(Ipv4Connections, new TcpConnection[0]).Concat(SafeRead.Value(Ipv6Connections, new TcpConnection[0])).Where(IsRemote).ToList();
+            SafeRead.Value(Ipv4Connections, new TcpConnection[0]).Concat(SafeRead.Value(Ipv6Connections, new TcpConnection[0])).Where(c => IsRemote(c.Local, c.Remote)).ToList();
 
         /// <summary>이 PC 안에서 오가는 것까지 모두.</summary>
         internal static TcpConnection[] Ipv4Connections() => ReadTable<Tcp4OwnerRow>(Ipv4)
@@ -76,10 +80,6 @@ namespace InternetDoctor.Probes
 
         internal static TcpConnection[] Ipv6Connections() => ReadTable<Tcp6OwnerRow>(Ipv6)
             .Where(r => r.State == Established).Select(r => new TcpConnection((int)r.Pid, null, ToRow(r))).ToArray();
-
-        static bool IsRemote(TcpConnection c) => c.V4 is Tcp4Row v4
-            ? IsRemote(new IPAddress(v4.LocalAddress), new IPAddress(v4.RemoteAddress))
-            : IsRemote(new IPAddress(c.V6!.Value.LocalAddress), new IPAddress(c.V6.Value.RemoteAddress));
 
         internal static Tcp6Row ToRow(Tcp6OwnerRow r) => new Tcp6Row
         {

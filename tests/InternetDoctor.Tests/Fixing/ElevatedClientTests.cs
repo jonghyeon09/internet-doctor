@@ -25,18 +25,33 @@ namespace InternetDoctor.Tests.Fixing
         Func<Task<IReadOnlyList<AppUsage>>> _usage = () => throw new InvalidOperationException("unreadable");
         Task<int> _host = Task.FromResult(-1);
 
+        /// <summary>시험용 프로세스. 파이프에 연결하는 것은 이 시험 프로세스다.</summary>
+        sealed class FakeProcess : IElevatedProcess
+        {
+            public FakeProcess(Task exited, int? id = null) { Exited = exited; Id = id; }
+            public int? Id { get; }
+            public Task Exited { get; }
+            public bool IsDisposed;
+            public void Dispose() => IsDisposed = true;
+        }
+
+        static readonly int ThisProcess = Process.GetCurrentProcess().Id;
+        static readonly Task Never = new TaskCompletionSource<bool>().Task;
+        static readonly FakeProcess Alive = new FakeProcess(Never), Ended = new FakeProcess(Task.CompletedTask);
+
         /// <summary>명령줄을 윈도우처럼 나눠 진짜 권한 쪽 코드를 돌린다.</summary>
-        void StartHost(string arguments)
+        IElevatedProcess StartHost(string arguments)
         {
             var args = ElevatedArgumentsTests.Split(arguments);
             _host = Task.Run(() => ElevatedHost.RunAsync(args, _s, _usage, _ => Task.CompletedTask, TimeSpan.FromSeconds(5)));
+            return new FakeProcess(_host, ThisProcess);
         }
 
         /// <summary>정해진 글자를 보내고 닫는 가짜 권한 쪽.</summary>
-        static Action<string> Sender(Func<Stream, Task> send) => arguments =>
+        static Func<string, IElevatedProcess?> Sender(Func<Stream, Task> send, bool isObservable = false, int? id = null) => arguments =>
         {
             string name = ElevatedArguments.PipeName(ElevatedArgumentsTests.Split(arguments)[1]);
-            Task.Run(async () =>
+            var sending = Task.Run(async () =>
             {
                 using (var pipe = new NamedPipeClientStream(".", name, PipeDirection.Out))
                 {
@@ -45,12 +60,13 @@ namespace InternetDoctor.Tests.Fixing
                     catch (IOException) { } // 받는 쪽이 먼저 닫을 수 있다
                 }
             });
+            return isObservable ? new FakeProcess(sending, id) : null; // null이면 프로세스를 알 수 없는 경우다
         };
 
         static Task Write(Stream s, string text) { var b = Encoding.UTF8.GetBytes(text); return s.WriteAsync(b, 0, b.Length); }
         static string Line(string op, string status = "Applied") => "{\"op\":\"" + op + "\",\"status\":\"" + status + "\",\"restored\":false}\n";
 
-        static Task<ElevatedReply> Run(Action<string> start, TimeSpan limit, params string[] ops) =>
+        static Task<ElevatedReply> Run(Func<string, IElevatedProcess?> start, TimeSpan limit, params string[] ops) =>
             new ElevatedClient(start, limit).RunAsync(ops, true, CancellationToken.None);
 
         static (string, OpStatus, bool)[] Outcome(ElevatedReply reply) => reply.Results.Select(r => (r.Op, r.Status, r.Restored)).ToArray();
@@ -62,7 +78,7 @@ namespace InternetDoctor.Tests.Fixing
         {
             string dns = "dnsset|" + FakeSettings.Adapter + "|192.0.2.9|dhcp";
             var reply = await Run(StartHost, Long, Sharing, Tuning, dns);
-            Assert.False(reply.Declined);
+            Assert.Equal((false, true, null), (reply.Declined, reply.Finished, reply.Error));
             Assert.Null(reply.Apps);
             Assert.Equal(new[] { (Sharing, OpStatus.Applied, false), (Tuning, OpStatus.Applied, false), (dns, OpStatus.Applied, false) }, Outcome(reply));
             Assert.Equal(0, _s.SharingMode);
@@ -104,9 +120,17 @@ namespace InternetDoctor.Tests.Fixing
             Assert.Equal(ElevatedHost.Finished, await _host);
         }
 
+        /// <summary>잘린 답. 받은 것은 남고, 받지 못한 작업에는 까닭이 적힌다.</summary>
+        static void AssertCutOff(ElevatedReply reply, string error, params (string, OpStatus, bool)[] expected)
+        {
+            Assert.Equal(expected, Outcome(reply));
+            Assert.Equal((false, false, error), (reply.Declined, reply.Finished, reply.Error));
+            Assert.All(reply.Results.Where(r => r.Status == OpStatus.Failed), r => Assert.Equal(error, r.Error));
+        }
+
         [Fact]
         public async Task Host_dying_midway_keeps_what_arrived() =>
-            Assert.Equal(OnlyFirstArrived, Outcome(await Run(Sender(s => Write(s, Line(Sharing) + "{\"op\":\"" + Tuning + "\",\"sta")), Long, Sharing, Tuning)));
+            AssertCutOff(await Run(Sender(s => Write(s, Line(Sharing) + "{\"op\":\"" + Tuning + "\",\"sta")), Long, Sharing, Tuning), "connection closed early", OnlyFirstArrived);
 
         [Fact]
         public async Task Silent_host_times_out_and_keeps_what_arrived()
@@ -116,18 +140,83 @@ namespace InternetDoctor.Tests.Fixing
             var reply = await Run(Sender(async s => { await Write(s, Line(Sharing)); await release.Task; }), Short, Sharing, Tuning);
             release.SetResult(true);
             Assert.InRange(watch.Elapsed, TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(10));
-            Assert.Equal(OnlyFirstArrived, Outcome(reply));
+            AssertCutOff(reply, "timed out", OnlyFirstArrived);
+        }
+
+        /// <summary>끝난 것을 알 수 없는 프로세스도 제한 시간까지 기다린다.</summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Living_process_that_never_connects_times_out(bool isKnown)
+        {
+            var watch = Stopwatch.StartNew();
+            var reply = await Run(_ => isKnown ? Alive : null, Short, Sharing);
+            Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(300));
+            AssertCutOff(reply, "timed out", (Sharing, OpStatus.Failed, false));
         }
 
         [Fact]
-        public async Task Host_that_never_connects_times_out() =>
-            Assert.Equal(new[] { (Sharing, OpStatus.Failed, false) }, Outcome(await Run(_ => { }, Short, Sharing)));
+        public async Task Process_that_ends_without_connecting_is_noticed_soon()
+        {
+            var watch = Stopwatch.StartNew();
+            AssertCutOff(await Run(_ => Ended, Long, Sharing), "helper ended early", (Sharing, OpStatus.Failed, false));
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
+        }
+
+        /// <summary>받는 쪽이 들여다보기 전에 다 쓰고 끝난 경우. 시작 함수가 돌아올 때는 이미 끝나 있다.</summary>
+        [Fact]
+        public async Task Process_that_ends_right_after_writing_loses_nothing()
+        {
+            var send = Sender(s => Write(s, Line(Sharing) + Line(Tuning) + "{\"done\":true}\n"), true, ThisProcess);
+            var reply = await Run(a => { var p = send(a)!; p.Exited.Wait(); return p; }, Long, Sharing, Tuning);
+            Assert.Equal(new[] { (Sharing, OpStatus.Applied, false), (Tuning, OpStatus.Applied, false) }, Outcome(reply));
+            Assert.True(reply.Finished);
+        }
+
+        [Fact]
+        public async Task Process_that_ends_without_the_last_line_keeps_the_partial_results()
+        {
+            var send = Sender(s => Write(s, Line(Sharing)), true, ThisProcess);
+            AssertCutOff(await Run(a => { var p = send(a)!; p.Exited.Wait(); return p; }, Long, Sharing, Tuning), "connection closed early", OnlyFirstArrived);
+        }
+
+        [Fact]
+        public async Task Process_is_held_until_the_reply_is_complete()
+        {
+            FakeProcess? process = null;
+            bool wasHeld = false;
+            var send = Sender(async s => { await Task.Delay(100); wasHeld = !process!.IsDisposed; await Write(s, "{\"done\":true}\n"); });
+            await Run(a => { process = new FakeProcess(Never); send(a); return process; }, Long, Sharing);
+            Assert.True(wasHeld);
+            Assert.True(process!.IsDisposed);
+        }
+
+        [Fact]
+        public async Task Another_process_on_the_pipe_is_not_believed()
+        {
+            var send = Sender(s => Write(s, Line(Sharing) + "{\"done\":true}\n"), true, ThisProcess + 1);
+            AssertCutOff(await Run(send, Long, Sharing), "unexpected sender", (Sharing, OpStatus.Failed, false));
+        }
+
+        /// <summary>윈도우에 부탁해 시작한 진짜 프로세스로, 권한 창 없이 끝과 번호를 알아보는지 본다.</summary>
+        [Fact]
+        public async Task Real_process_tells_its_id_and_exit()
+        {
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "where.exe"), "/?") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden };
+            var started = Process.Start(info)!;
+            int id = started.Id;
+            using (var process = new ElevatedProcess(started))
+            {
+                Assert.Equal(id, process.Id);
+                Assert.Same(process.Exited, await Task.WhenAny(process.Exited, Task.Delay(10_000)));
+            }
+        }
 
         /// <summary>권한 창을 오래 보고 있어도 제한 시간은 시작된 뒤부터 잰다.</summary>
         [Fact]
         public async Task Limit_starts_after_the_process_started()
         {
-            var reply = await Run(a => { Thread.Sleep(2500); StartHost(a); }, TimeSpan.FromSeconds(2), Sharing);
+            var reply = await Run(a => { Thread.Sleep(2500); return StartHost(a); }, TimeSpan.FromSeconds(2), Sharing);
             Assert.Equal(new[] { (Sharing, OpStatus.Applied, false) }, Outcome(reply));
         }
 
@@ -135,7 +224,7 @@ namespace InternetDoctor.Tests.Fixing
         public async Task Declined_prompt_changes_nothing()
         {
             var reply = await Run(_ => throw new Win32Exception(1223), Long, Sharing);
-            Assert.True(reply.Declined);
+            Assert.Equal((true, true), (reply.Declined, reply.Finished)); // 바뀐 것이 없다는 것이 확실하다
             Assert.Equal(new[] { (Sharing, OpStatus.Failed, true) }, Outcome(reply));
         }
 
@@ -143,7 +232,8 @@ namespace InternetDoctor.Tests.Fixing
         public async Task Process_that_cannot_start_changes_nothing()
         {
             var reply = await Run(_ => throw new Win32Exception(2), Long, Sharing, Tuning);
-            Assert.False(reply.Declined);
+            Assert.Equal((false, true), (reply.Declined, reply.Finished));
+            Assert.NotNull(reply.Error);
             Assert.Equal(new[] { (Sharing, OpStatus.Failed, true), (Tuning, OpStatus.Failed, true) }, Outcome(reply));
         }
 
@@ -160,7 +250,7 @@ namespace InternetDoctor.Tests.Fixing
         public async Task Too_long_line_ends_the_reading()
         {
             string text = Line(Sharing) + new string(' ', ElevatedClient.MaxLineBytes + 1) + "\n" + Line(Tuning);
-            Assert.Equal(OnlyFirstArrived, Outcome(await Run(Sender(s => Write(s, text)), Long, Sharing, Tuning)));
+            AssertCutOff(await Run(Sender(s => Write(s, text)), Long, Sharing, Tuning), "too much output", OnlyFirstArrived);
         }
 
         [Fact]
@@ -168,7 +258,7 @@ namespace InternetDoctor.Tests.Fixing
         {
             string filler = string.Concat(Enumerable.Repeat(new string(' ', 1023) + "\n", ElevatedClient.MaxTotalBytes / 1024));
             var reply = await Run(Sender(async s => { await Write(s, Line(Sharing)); await Write(s, filler); await Write(s, Line(Tuning)); }), Long, Sharing, Tuning);
-            Assert.Equal(OnlyFirstArrived, Outcome(reply));
+            AssertCutOff(reply, "too much output", OnlyFirstArrived);
         }
 
         [Fact]
@@ -176,7 +266,7 @@ namespace InternetDoctor.Tests.Fixing
         {
             bool started = false;
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                new ElevatedClient(_ => started = true, Long).RunAsync(new[] { Sharing }, true, new CancellationToken(true)));
+                new ElevatedClient(_ => { started = true; return null; }, Long).RunAsync(new[] { Sharing }, true, new CancellationToken(true)));
             Assert.False(started);
         }
 
@@ -190,7 +280,37 @@ namespace InternetDoctor.Tests.Fixing
                 var run = new ElevatedClient(start, Long).RunAsync(new[] { Sharing, Tuning }, true, cts.Token);
                 Assert.Same(run, await Task.WhenAny(run, Task.Delay(10_000)));
                 release.SetResult(true);
-                Assert.Equal(OnlyFirstArrived, Outcome(await run));
+                AssertCutOff(await run, "cancelled", OnlyFirstArrived);
+            }
+        }
+
+        /// <summary>취소한 뒤에 권한을 승인해도, 새로 뜬 쪽은 파이프를 찾지 못해 아무것도 하지 않는다.</summary>
+        [Fact]
+        public async Task Cancelled_during_the_prompt_leaves_no_pipe()
+        {
+            using (var cts = new CancellationTokenSource())
+            {
+                int code = -1;
+                IElevatedProcess? Start(string arguments)
+                {
+                    cts.Cancel();
+                    code = ElevatedHost.RunAsync(ElevatedArgumentsTests.Split(arguments), _s, _usage, _ => Task.CompletedTask, TimeSpan.FromMilliseconds(300)).Result;
+                    return Alive;
+                }
+                var reply = await new ElevatedClient(Start, Long).RunAsync(new[] { Sharing }, true, cts.Token);
+                Assert.Equal(ElevatedHost.NotConnected, code);
+                AssertCutOff(reply, "cancelled", (Sharing, OpStatus.Failed, false));
+                Assert.Empty(_s.Applied);
+            }
+        }
+
+        [Fact]
+        public async Task Declining_after_a_cancel_is_still_a_decline()
+        {
+            using (var cts = new CancellationTokenSource())
+            {
+                var reply = await new ElevatedClient(_ => { cts.Cancel(); throw new Win32Exception(1223); }, Long).RunAsync(new[] { Sharing }, true, cts.Token);
+                Assert.Equal((true, true), (reply.Declined, reply.Finished));
             }
         }
 
@@ -198,7 +318,7 @@ namespace InternetDoctor.Tests.Fixing
         public async Task No_ops_show_no_prompt()
         {
             bool started = false;
-            Assert.Empty((await Run(_ => started = true, Long)).Results);
+            Assert.Empty((await Run(_ => { started = true; return null; }, Long)).Results);
             Assert.False(started);
         }
 

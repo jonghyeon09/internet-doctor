@@ -10,8 +10,13 @@ namespace InternetDoctor.Fixing
     /// <summary>Restored는 시작할 때의 상태 그대로이거나 그리로 돌아간 것을 확인했는지다. 적용된 작업은 false다.</summary>
     internal sealed record OpResult(string Op, OpStatus Status, bool Restored, string? Error);
 
-    /// <summary>Results는 요청한 작업마다 하나다. Apps는 앱 사용량을 물었을 때만 있고, 답을 받지 못했으면 그때도 null이다.</summary>
-    internal sealed record ElevatedReply(bool Declined, IReadOnlyList<OpResult> Results, IReadOnlyList<AppUsage>? Apps);
+    /// <summary>
+    /// Finished는 결과가 마지막 상태인지다. 권한 쪽이 끝까지 마쳤거나(끝 줄을 받음) 아예 시작되지 않아 바뀐 것이 없으면(거절 포함) true다.
+    /// 시간 초과, 취소, 끊김처럼 중간에 잘렸으면 false이고, 적용됐다고 한 작업도 그 뒤에 되돌려졌을 수 있다.
+    /// Results는 요청한 작업마다 하나다. Apps는 앱 사용량을 물었을 때만 있고, 답을 받지 못했으면 그때도 null이다.
+    /// Error는 시작되지 않았거나 잘린 까닭이고, 끝까지 마쳤으면 null이다.
+    /// </summary>
+    internal sealed record ElevatedReply(bool Declined, bool Finished, IReadOnlyList<OpResult> Results, IReadOnlyList<AppUsage>? Apps, string? Error);
 
     internal interface IElevated
     {

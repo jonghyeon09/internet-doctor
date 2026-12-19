@@ -12,43 +12,57 @@ namespace InternetDoctor.Tests.Probes
     public class AppUsageProbeTests
     {
         const ulong Mb = 1_000_000 / 8; // 1초에 1Mbps
+        static readonly IPAddress Here = IPAddress.Parse("192.0.2.1"), HereV6 = IPAddress.Parse("2001:db8::1"), Elsewhere = IPAddress.Parse("198.51.100.1");
+        static readonly IPAddress[] Adapter = { Here, HereV6, IPAddress.Parse("fe80::1%12") };
 
-        static IReadOnlyList<AppUsage> Top(ulong adapter, params AppTraffic[] traffic) => AppUsageProbe.Top(traffic, 1000, 1000 + adapter, 5);
+        static IReadOnlyList<AppUsage> Top(ulong adapter, params AppTraffic[] traffic) => AppUsageProbe.Top(traffic, Adapter, 1000, 1000 + adapter, 5);
 
         [Fact]
         public void Adds_connections_of_one_app_and_keeps_the_top_three() =>
             Assert.Equal(new[] { new AppUsage("b", 6), new AppUsage("a", 5), new AppUsage("d", 2) }, Top(80 * Mb,
-                new AppTraffic("a", 0, 10 * Mb), new AppTraffic("b", 7, 7 + 30 * Mb), new AppTraffic("c", 0, 5 * Mb),
-                new AppTraffic("A", 5, 5 + 15 * Mb), new AppTraffic("d", 0, 10 * Mb)));
+                new AppTraffic("a", Here, 0, 10 * Mb), new AppTraffic("b", Here, 7, 7 + 30 * Mb), new AppTraffic("c", Here, 0, 5 * Mb),
+                new AppTraffic("A", Here, 5, 5 + 15 * Mb), new AppTraffic("d", Here, 0, 10 * Mb)));
 
         [Fact]
         public void Closed_reset_and_unnamed_connections_are_skipped() =>
             Assert.Equal(new[] { new AppUsage("a", 2) }, Top(10 * Mb,
-                new AppTraffic("a", 0, 10 * Mb), new AppTraffic("a", 50, null), new AppTraffic("b", 50 * Mb, 1), new AppTraffic(null, 0, 10 * Mb)));
+                new AppTraffic("a", Here, 0, 10 * Mb), new AppTraffic("a", Here, 50, null), new AppTraffic("b", Here, 50 * Mb, 1), new AppTraffic(null, Here, 0, 10 * Mb)));
 
         [Theory]
         [InlineData(20, true)]
         [InlineData(21, false)]
         public void Less_than_half_of_the_total_names_nobody(int adapter, bool named) =>
-            Assert.Equal(named, Top((ulong)adapter * Mb, new AppTraffic("a", 0, 10 * Mb)).Any());
+            Assert.Equal(named, Top((ulong)adapter * Mb, new AppTraffic("a", Here, 0, 10 * Mb)).Any());
 
         /// <summary>절반은 화면에 보일 세 개가 아니라 이름을 아는 앱 전체로 잰다.</summary>
         [Fact]
         public void Half_counts_every_named_app() =>
-            Assert.Equal(3, Top(100 * Mb, Enumerable.Range(0, 10).Select(i => new AppTraffic("app" + i, 0, 5 * Mb)).ToArray()).Count);
+            Assert.Equal(3, Top(100 * Mb, Enumerable.Range(0, 10).Select(i => new AppTraffic("app" + i, Here, 0, 5 * Mb)).ToArray()).Count);
 
         [Fact]
         public void Nothing_is_named_without_usable_numbers()
         {
             Assert.Empty(Top(0));
-            Assert.Empty(Top(0, new AppTraffic("a", 5, 5)));
-            Assert.Empty(AppUsageProbe.Top(new[] { new AppTraffic("a", 0, 10) }, 100, 50, 5)); // 어댑터 값이 초기화됨
-            Assert.Empty(AppUsageProbe.Top(new[] { new AppTraffic("a", 0, 10) }, 0, 10, 0));
+            Assert.Empty(Top(0, new AppTraffic("a", Here, 5, 5)));
+            Assert.Empty(AppUsageProbe.Top(new[] { new AppTraffic("a", Here, 0, 10) }, Adapter, 100, 50, 5)); // 어댑터 값이 초기화됨
+            Assert.Empty(AppUsageProbe.Top(new[] { new AppTraffic("a", Here, 0, 10) }, Adapter, 0, 10, 0));
         }
 
         [Fact]
         public void Idle_apps_are_not_listed() =>
-            Assert.Equal(new[] { "a" }, Top(10 * Mb, new AppTraffic("a", 0, 10 * Mb), new AppTraffic("idle", 5, 5)).Select(a => a.Name));
+            Assert.Equal(new[] { "a" }, Top(10 * Mb, new AppTraffic("a", Here, 0, 10 * Mb), new AppTraffic("idle", Here, 5, 5)).Select(a => a.Name));
+
+        /// <summary>다른 어댑터(VPN 등)로 나간 연결을 이 어댑터 사용량의 주인으로 말하면 안 된다.</summary>
+        [Fact]
+        public void Only_connections_on_the_measured_adapter_count() =>
+            Assert.Equal(new[] { "v4", "v6", "link" }, Top(30 * Mb,
+                new AppTraffic("other", Elsewhere, 0, 90 * Mb), new AppTraffic("other6", IPAddress.Parse("2001:db8::2"), 0, 90 * Mb),
+                new AppTraffic("v4", Here, 0, 12 * Mb), new AppTraffic("v6", HereV6, 0, 10 * Mb),
+                new AppTraffic("link", IPAddress.Parse("fe80::1"), 0, 8 * Mb)).Select(a => a.Name));
+
+        [Fact]
+        public void Nothing_is_named_when_every_connection_uses_another_adapter() =>
+            Assert.Empty(Top(10 * Mb, new AppTraffic("vpn app", Elsewhere, 0, 10 * Mb)));
 
         // ---- 수집을 켜고 끄기 ----
 
@@ -58,7 +72,7 @@ namespace InternetDoctor.Tests.Probes
             public readonly List<(int Pid, bool On)> Switched = new List<(int, bool)>();
             public int Error;
 
-            public IReadOnlyList<TcpConnection> Connections() => Readings.Keys.Select(p => new TcpConnection(p, default(Tcp4Row), null)).ToList();
+            public IReadOnlyList<TcpConnection> Connections() => Readings.Keys.Select(p => new TcpConnection(p, new Tcp4Row { LocalAddress = BitConverter.ToUInt32(Here.GetAddressBytes(), 0) }, null)).ToList();
             public TcpReading? Read(TcpConnection c) => Readings[c.Pid];
 
             public int SetCollecting(TcpConnection c, bool on)
@@ -73,7 +87,7 @@ namespace InternetDoctor.Tests.Probes
         ulong _adapter;
         TimeSpan _now;
 
-        Task<IReadOnlyList<AppUsage>> Measure(Action duringWait) => AppUsageProbe.MeasureAsync(_stats, () => _adapter, pid => "app" + pid,
+        Task<IReadOnlyList<AppUsage>> Measure(Action duringWait) => AppUsageProbe.MeasureAsync(_stats, Adapter, () => _adapter, pid => "app" + pid,
             t => { _now += t; duringWait(); return Task.CompletedTask; }, () => _now);
 
         [Fact]
