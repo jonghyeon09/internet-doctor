@@ -73,6 +73,10 @@ namespace InternetDoctor.Tests.Fixing
 
         static readonly (string, OpStatus, bool)[] OnlyFirstArrived = { (Sharing, OpStatus.Applied, false), (Tuning, OpStatus.Failed, false) };
 
+        /// <summary>느린 PC에서 여러 설정을 바꾸고 확인하고 되돌리는 동안 먼저 포기하면, 결과를 몰라 실패로 보인다.</summary>
+        [Fact]
+        public void Reply_limit_leaves_room_for_a_slow_pc() => Assert.Equal(TimeSpan.FromMinutes(4), ElevatedClient.DefaultReplyLimit);
+
         [Fact]
         public async Task Full_round_trip()
         {

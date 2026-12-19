@@ -21,7 +21,8 @@ namespace InternetDoctor.Fixing
         internal const int MaxLineBytes = 4 * 1024, MaxTotalBytes = 64 * 1024;
         const string ClosedEarly = "connection closed early", TooMuch = "too much output";
         const int DeclinedByUser = 1223; // ERROR_CANCELLED
-        static readonly TimeSpan DefaultReplyLimit = TimeSpan.FromSeconds(120), DrainLimit = TimeSpan.FromSeconds(2);
+        internal static readonly TimeSpan DefaultReplyLimit = TimeSpan.FromSeconds(240);
+        static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(2);
         readonly Func<string, IElevatedProcess?> _start;
         readonly TimeSpan _replyLimit;
 
