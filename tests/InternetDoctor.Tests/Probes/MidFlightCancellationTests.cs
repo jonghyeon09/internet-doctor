@@ -13,6 +13,7 @@ using Xunit;
 namespace InternetDoctor.Tests.Probes
 {
     /// <summary>실행 도중 취소: OperationCanceledException이 나오고, Cancel() 호출이 막히지 않는다. 인터넷은 쓰지 않는다.</summary>
+    [Collection("Pings")]
     public class MidFlightCancellationTests
     {
         // 문서용 주소(TEST-NET-1): 아무도 답하지 않는다
@@ -34,6 +35,7 @@ namespace InternetDoctor.Tests.Probes
             var cancel = CancelAfterAsync(cts, 300);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
             await cancel;
+            Assert.True(await ProbeTasks.DrainAsync(TimeSpan.FromSeconds(3)));
         }
 
         [Fact]
@@ -48,8 +50,8 @@ namespace InternetDoctor.Tests.Probes
             var cancel = CancelAfterAsync(cts, 500);
             var ex = await Record.ExceptionAsync(() => run);
             await cancel;
-            // 취소로 버려진 핑이 끝날 때까지 기다린다(1초 시간 제한). 핑이 진행 중일 때 시험 호스트가 끝나면 네이티브 콜백 때문에 프로세스가 죽는다.
-            await Task.Delay(1500);
+            // 취소로 버려진 핑이 끝나기 전에 시험 호스트가 끝나면 네이티브 콜백 때문에 프로세스가 죽는다
+            Assert.True(await ProbeTasks.DrainAsync(TimeSpan.FromSeconds(3)));
             Assert.Equal("192.0.2.1", started);
             Assert.IsAssignableFrom<OperationCanceledException>(ex);
             Assert.IsNotType<AggregateException>(ex);

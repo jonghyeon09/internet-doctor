@@ -136,7 +136,7 @@ namespace InternetDoctor.Probes
                     if (first != send)
                     {
                         var abandoned = ping; ping = null;
-                        ProbeTasks.AfterCompletion(send, abandoned.Dispose);
+                        ProbeTasks.Abandon(send, abandoned.Dispose);
                         return (null, null);
                     }
                 }
