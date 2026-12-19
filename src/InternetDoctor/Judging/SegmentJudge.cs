@@ -67,7 +67,8 @@ namespace InternetDoctor.Judging
 
             bool downloadEligible = (m.Pc.Adapter?.LinkMbps ?? 0) >= Thresholds.EnoughLinkMbps
                 && pc == SegmentStatus.Normal
-                && !Conditions.AnyOtherCause(m, pc == SegmentStatus.Slow);
+                && !Conditions.AnyOtherCause(m, pc == SegmentStatus.Slow)
+                && !Conditions.CauseUnreadable(m);
             bool downloadLow = download is double d && d < Thresholds.MinDownloadMbps;
             bool downloadSlow = downloadLow && downloadEligible;
 
@@ -97,6 +98,7 @@ namespace InternetDoctor.Judging
             if (sites.Count == 0 || sites.All(s => s.ConnectMs == null)) return (SegmentStatus.Unknown, null);
 
             bool frontSlow = pc == SegmentStatus.Slow || isp == SegmentStatus.Slow;
+            // 모호함/VPN 때문에 Unknown으로 바뀐 RouterIsp는 앞 구간이 느린 것으로 보지 않으므로 중앙값을 빼지 않는다.
             double hopMs = frontSlow ? m.Path.IspHop?.MedianMs ?? 0 : 0;
             var before = sites.Where(s => s.ConnectMs == null || s.ConnectMs > Thresholds.SiteMs).ToList();
             var after = sites.Where(s => s.ConnectMs == null || s.ConnectMs - hopMs > Thresholds.SiteMs).ToList();

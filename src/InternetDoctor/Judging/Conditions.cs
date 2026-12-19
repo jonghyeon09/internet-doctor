@@ -30,6 +30,14 @@ namespace InternetDoctor.Judging
             return w.Is24GHz == true && pcRouterSlow;
         }
 
+        /// <summary>원인을 읽지 못한 값이 있는가. 있으면 원인이 없다고 말할 수 없다.</summary>
+        public static bool CauseUnreadable(Measurements m)
+        {
+            if (m.Pc.Adapter?.IsWifi == true && (m.Pc.Wifi == null || m.Pc.Wifi.SignalPercent == null)) return true;
+            if (string.Equals(m.Pc.AutoTuning?.Level, "unknown", StringComparison.OrdinalIgnoreCase)) return true;
+            return m.Pc.Sharing?.UploadMbps == null;
+        }
+
         /// <summary>문제 3~7번(자동 조정, 업데이트 공유, 앱 사용량, VPN, 와이파이) 중 하나라도 있는가.</summary>
         public static bool AnyOtherCause(Measurements m, bool pcRouterSlow) =>
             AutoTuningRestricted(m) || UpdateUploading(m) || AppUsageHigh(m) || VpnActive(m) || WifiWeak(m, pcRouterSlow);

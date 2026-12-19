@@ -219,6 +219,44 @@ namespace InternetDoctor.Tests.Judging
         public void Offline_with_silent_gateway() =>
             Expect(WithPath(Fakes.HealthyWired(), p => p with { Online = false, Gateway = Silent }), B, U, U);
 
+        static void ExpectDownload9Unknown(Measurements m)
+        {
+            var r = SegmentJudge.Judge(m with { DownloadMbps = 9 });
+            Assert.Equal(U, r.Status[Segment.RouterIsp]);
+            Assert.False(r.DownloadWasReason);
+        }
+
+        [Fact] public void Download_9_with_unreadable_wifi_signal_is_unknown() =>
+            ExpectDownload9Unknown(WithPc(Fakes.HealthyWifi(), p => p with { Wifi = new WifiInfo(null, null, true) }));
+
+        [Fact] public void Download_9_with_wifi_adapter_but_no_wifi_info_is_unknown() =>
+            ExpectDownload9Unknown(WithPc(Fakes.HealthyWifi(), p => p with { Wifi = null }));
+
+        [Fact] public void Download_9_with_unknown_autotuning_is_unknown() =>
+            ExpectDownload9Unknown(WithPc(Fakes.HealthyWired(), p => p with { AutoTuning = new AutoTuningInfo("unknown", false) }));
+
+        [Fact] public void Download_9_with_unreadable_upload_is_unknown() =>
+            ExpectDownload9Unknown(WithPc(Fakes.HealthyWired(), p => p with { Sharing = new UpdateSharing(null, null, false) }));
+
+        [Fact]
+        public void Download_9_on_wired_pc_without_wifi_info_is_still_slow()
+        {
+            var r = SegmentJudge.Judge(WithPc(Fakes.HealthyWired() with { DownloadMbps = 9 }, p => p with { Wifi = null }));
+            Assert.Equal(S, r.Status[Segment.RouterIsp]);
+            Assert.True(r.DownloadWasReason);
+        }
+
+        [Fact] public void Good_download_with_unreadable_causes_is_normal() =>
+            Expect(WithPc(Fakes.HealthyWifi(), p => p with { Wifi = null, AutoTuning = new AutoTuningInfo("unknown", false), Sharing = new UpdateSharing(null, null, false) }), N, N, N);
+
+        [Fact]
+        public void Gateway_loss_confirmed_by_anchor_alone() =>
+            Expect(WithPath(Fakes.HealthyWired(), p => p with { Gateway = Lossy(10), IspHop = null, Anchor = Lossy(10) }), S, N, N);
+
+        [Fact]
+        public void Silent_gateway_with_hop_loss() =>
+            Expect(WithPath(Fakes.HealthyWired(), p => p with { Gateway = Silent, IspHop = Lossy(10), Anchor = Lossy(10) }), U, S, N);
+
         [Fact]
         public void Never_throws_on_odd_input()
         {
